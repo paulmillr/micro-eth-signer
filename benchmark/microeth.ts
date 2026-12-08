@@ -1,4 +1,4 @@
-import { bench } from '@paulmillr/jsbt/bench.js';
+import { bench } from '@paulmillr/jsbt/benchmark.js';
 import { trustedSetup as kzgSetup } from '@paulmillr/trusted-setups/fast-kzg.js';
 import url from 'node:url';
 import { ERC20, TOKENS_BY_SYMBOL, createContract, decodeData } from '../src/abi/index.ts';
