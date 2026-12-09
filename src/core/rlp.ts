@@ -2,7 +2,7 @@ import { numberToVarBytesBE } from '@noble/curves/utils.js';
 // Type-only: RLP must stay composable inside micro-packed structures (tx envelopes pass their
 // Reader/Writer into the stream methods below), but needs none of the library at runtime.
 import type * as P from 'micro-packed';
-import { deepFreeze, ethHex, isBytes, type Bytes, type TRet } from '../utils.ts';
+import { deepFreeze, ethHex, isBytes, type Bytes } from '../utils.ts';
 
 // Spec-compliant RLP. Optimized: the encoder measures the tree first, then writes into a single
 // pre-allocated buffer; the decoder is index-based and returns subarrays of the input.
@@ -132,7 +132,7 @@ const writeNode = (node: Measured, out: Uint8Array, pos: number, depth = 0): num
   return pos;
 };
 
-const rlpEncode = (data: RLPInput): Bytes => {
+const rlpEncode = (data: RLPInput): Uint8Array<ArrayBuffer> => {
   const root = measure(data);
   const out = new Uint8Array(root.total);
   writeNode(root, out, 0);
@@ -211,7 +211,7 @@ const peekLength = (r: P.Reader, lengthLen: number): number => {
  */
 // Plain object with the CoderType shape (P.wrap would only re-derive encode/decode from the
 // streams, which the flat implementations replace anyway).
-export const RLP: TRet<P.CoderType<RLPInput>> = /* @__PURE__ */ deepFreeze({
+export const RLP: P.CoderType<RLPInput> = /* @__PURE__ */ deepFreeze({
   size: undefined,
   encodeStream: (w: P.Writer, value: RLPInput): void => w.bytes(rlpEncode(value)),
   // Consumes exactly one item from the stream: total size is derived from the prefix, then the
@@ -228,4 +228,4 @@ export const RLP: TRet<P.CoderType<RLPInput>> = /* @__PURE__ */ deepFreeze({
   },
   encode: rlpEncode,
   decode: rlpDecode,
-}) as TRet<P.CoderType<RLPInput>>;
+});

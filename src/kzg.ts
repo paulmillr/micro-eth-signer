@@ -18,7 +18,7 @@ import { bls12_381 as bls } from '@noble/curves/bls12-381.js';
 import { asciiToBytes, bitLen, bitMask, numberToBytesBE } from '@noble/curves/utils.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils.js';
-import { add0x, hexToNumber, strip0x, type TArg, type TRet } from './utils.ts';
+import { add0x, hexToNumber, strip0x } from './utils.ts';
 /*
 KZG for [EIP-4844](https://eips.ethereum.org/EIPS/eip-4844).
 
@@ -355,12 +355,12 @@ function chunks<T>(arr: T[], len: number): T[][] {
   return res;
 }
 
-function chunkBytes(u8a: TArg<Uint8Array>, len: number): TRet<Uint8Array[]> {
+function chunkBytes(u8a: Uint8Array, len: number): Uint8Array[] {
   if (len <= 0) throw new Error('chunkBytes: chunk size must be > 0');
   const res: Uint8Array[] = [];
   // subarray() keeps zero-copy byte views; callers must not mutate the source while consuming them.
   for (let i = 0; i < u8a.length; i += len) res.push(u8a.subarray(i, i + len));
-  return res as TRet<Uint8Array[]>;
+  return res;
 }
 
 function strideExtend(src: bigint[], stride: number, outLen: number): bigint[] {

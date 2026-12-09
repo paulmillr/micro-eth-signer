@@ -1,4 +1,4 @@
-import { deepFreeze, type TArg } from '../utils.ts';
+import { deepFreeze } from '../utils.ts';
 import type { ClearSigDef, ClearSigTokens } from '../clearsig.ts';
 
 type Any = Record<string, any>;
@@ -930,8 +930,8 @@ export const OURS: Record<string, ClearSigDef> = /* @__PURE__ */ deepFreeze({
  * ```
  */
 export const addTokens = (
-  repo: TArg<Record<string, ClearSigDef>>,
-  tokens: TArg<ClearSigTokens>,
+  repo: Record<string, ClearSigDef>,
+  tokens: ClearSigTokens,
   chainId: bigint | number | string = 1
 ): Record<string, ClearSigDef> => {
   const out: Record<string, Any> = { ...repo };

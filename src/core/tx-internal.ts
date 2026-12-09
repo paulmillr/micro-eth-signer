@@ -1,14 +1,5 @@
 import * as P from 'micro-packed';
-import {
-  amounts,
-  ethHex,
-  isBytes,
-  isObject,
-  strip0x,
-  type Bytes,
-  type TArg,
-  type TRet,
-} from '../utils.ts';
+import { amounts, ethHex, isBytes, isObject, strip0x, type Bytes } from '../utils.ts';
 import { addChecksum, addr, isValidAddress } from './address.ts';
 import { RLP, type RLPInput } from './rlp.ts';
 
@@ -84,9 +75,9 @@ function assertYParityValid(elm: number | undefined) {
 // Address length/checksum validation lives in field validators; this alias only preserves raw RLP bytes as hex.
 const addrCoder = ethHex;
 // Bytes32: VersionedHash, AccessListKey
-function ensure32(b: TArg<Uint8Array>): TRet<Uint8Array> {
+function ensure32(b: Uint8Array): Uint8Array {
   if (!isBytes(b) || b.length !== 32) throw new Error('expected 32 bytes');
-  return b as TRet<Uint8Array>;
+  return b;
 }
 const Bytes32: P.Coder<Bytes, string> = {
   encode: (from) => ethHex.encode(ensure32(from)),
@@ -202,13 +193,13 @@ const struct = <
 });
 
 // treeshake: authorization-only bundles should not keep extra tx coder locals alive.
-const mkYParityCoder = /* @__PURE__ */ (): TRet<BytesNumberCoder> =>
+const mkYParityCoder = /* @__PURE__ */ (): BytesNumberCoder =>
   P.coders.reverse(
     P.validate(P.int(1, false, false, false, true), (elm) => {
       assertYParityValid(elm);
       return elm;
     })
-  ) as TRet<BytesNumberCoder>;
+  );
 type CoderOutput<F> = F extends P.Coder<any, infer T> ? T : never;
 
 type AccessListItemCoder = P.Coder<
@@ -218,8 +209,8 @@ type AccessListItemCoder = P.Coder<
     storageKeys: string[];
   }
 >;
-const mkAccessListItem = /* @__PURE__ */ (): TRet<AccessListItemCoder> =>
-  struct({ address: addrCoder, storageKeys: array(Bytes32) }) as TRet<AccessListItemCoder>;
+const mkAccessListItem = /* @__PURE__ */ (): AccessListItemCoder =>
+  struct({ address: addrCoder, storageKeys: array(Bytes32) }) as AccessListItemCoder;
 export type AccessList = CoderOutput<ReturnType<typeof mkAccessListItem>>[];
 
 type AuthorizationRequestCoder = P.Coder<
@@ -230,11 +221,11 @@ type AuthorizationRequestCoder = P.Coder<
     nonce: bigint;
   }
 >;
-export const authorizationRequest: TRet<AuthorizationRequestCoder> = /* @__PURE__ */ struct({
+export const authorizationRequest: AuthorizationRequestCoder = /* @__PURE__ */ struct({
   chainId: U256BE,
   address: addrCoder,
   nonce: U64BE,
-}) as TRet<AuthorizationRequestCoder>;
+});
 // [chain_id, address, nonce, y_parity, r, s]
 type AuthorizationItemCoder = P.Coder<
   [Bytes, Bytes, Bytes, Bytes, Bytes, Bytes],
@@ -247,7 +238,7 @@ type AuthorizationItemCoder = P.Coder<
     s: bigint;
   }
 >;
-const mkAuthorizationItem = /* @__PURE__ */ (): TRet<AuthorizationItemCoder> =>
+const mkAuthorizationItem = /* @__PURE__ */ (): AuthorizationItemCoder =>
   struct({
     chainId: U256BE,
     address: addrCoder,
@@ -255,7 +246,7 @@ const mkAuthorizationItem = /* @__PURE__ */ (): TRet<AuthorizationItemCoder> =>
     yParity: mkYParityCoder(),
     r: U256BE,
     s: U256BE,
-  }) as TRet<AuthorizationItemCoder>;
+  }) as AuthorizationItemCoder;
 export type AuthorizationItem = CoderOutput<ReturnType<typeof mkAuthorizationItem>>;
 export type AuthorizationRequest = CoderOutput<typeof authorizationRequest>;
 
@@ -336,7 +327,7 @@ export function removeSig<T extends object>(raw: T): T {
 const txStruct = <T extends readonly CoderName[], ST extends readonly CoderName[]>(
   reqf: T,
   optf: ST
-): TRet<TxFieldCoder<T, ST>> => {
+): TxFieldCoder<T, ST> => {
   const allFields = reqf.concat(optf);
   // Check that all fields have known coders
   allFields.forEach((f) => {
@@ -375,7 +366,7 @@ const txStruct = <T extends readonly CoderName[], ST extends readonly CoderName[
   fcoder.fields = reqf;
   fcoder.optionalFields = optf;
   fcoder.setOfAllFields = new Set<string>([...allFields, 'type']);
-  return fcoder as TRet<TxFieldCoder<T, ST>>;
+  return fcoder;
 };
 
 // Field lists are single-source-of-truth consts: both the runtime coders and their
@@ -480,10 +471,8 @@ type RlpTxCoder = P.CoderType<{
  * Unchecked TX for debugging. Returns raw Uint8Array-s.
  * Handles versions - plain RLP will crash on it.
  */
-export const RlpTx: TRet<RlpTxCoder> = /* @__PURE__ */ (() =>
-  createTxMap(
-    Object.fromEntries(Object.keys(TxVersions).map((k) => [k, RLP]))
-  ))() as TRet<RlpTxCoder>;
+export const RlpTx: RlpTxCoder = /* @__PURE__ */ (() =>
+  createTxMap(Object.fromEntries(Object.keys(TxVersions).map((k) => [k, RLP]))))() as RlpTxCoder;
 
 // Field-related utils
 export type TxType = keyof typeof TxVersions;
@@ -494,7 +483,7 @@ export function isTxType(type: unknown): type is TxType {
 }
 
 /** Encodes (type, raw) into EIP-2718 bytes; correlates the type with its raw data shape. */
-export function encodeRawTx<T extends TxType>(type: T, data: TxCoder<T>): Uint8Array {
+export function encodeRawTx<T extends TxType>(type: T, data: TxCoder<T>): Uint8Array<ArrayBuffer> {
   return RawTx.encode({ type, data } as VersionType<typeof TxVersions>);
 }
 
@@ -699,7 +688,7 @@ export function validateFields(
   const txType = TxVersions[type];
   const dataFields = new Set(Object.keys(data));
   const dataHas = (field: string) => dataFields.has(field);
-  function checkField(field: TArg<CoderName>) {
+  function checkField(field: CoderName) {
     if (!dataHas(field)) {
       // Legacy transactions can be pre-EIP-155, where chainId is absent instead of undefined.
       if (type === 'legacy' && field === 'chainId') return;

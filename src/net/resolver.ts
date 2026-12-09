@@ -1,7 +1,7 @@
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { bytesToHex, concatBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { createContract } from '../abi/decoder.ts';
-import { ADDRESS_ZERO, astring, type IWeb3Provider, strip0x, type TRet } from '../utils.ts';
+import { ADDRESS_ZERO, astring, type IWeb3Provider, strip0x } from '../utils.ts';
 
 /*
 Unified name resolution for ENS (`.eth` and DNS-imported names) and
@@ -20,16 +20,14 @@ explicit mode, defaulting to ENS.
 // ENS requires UTS-46 normalization before hashing; this only supports ASCII
 // case-folding, not IDN names. Non-ASCII input fails loudly instead of silently
 // producing a hash that no UTS-46-conforming resolver would compute.
-export function namehash(address: string): TRet<Uint8Array> {
+export function namehash(address: string): Uint8Array<ArrayBuffer> {
   astring(address, 'address');
   if (!/^[\x00-\x7f]*$/.test(address))
     throw new Error('namehash: non-ASCII name requires UTS-46 normalization, which is unsupported');
-  let res = new Uint8Array(32) as TRet<Uint8Array>;
+  let res: Uint8Array<ArrayBuffer> = new Uint8Array(32);
   if (!address) return res;
   for (let label of address.split('.').reverse())
-    res = keccak_256(
-      concatBytes(res, keccak_256(utf8ToBytes(label.toLowerCase())))
-    ) as TRet<Uint8Array>;
+    res = keccak_256(concatBytes(res, keccak_256(utf8ToBytes(label.toLowerCase()))));
   return res;
 }
 

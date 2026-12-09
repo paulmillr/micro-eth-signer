@@ -1,23 +1,8 @@
 /*! micro-eth-signer - MIT License (c) 2021 Paul Miller (paulmillr.com) */
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { keccak_256 } from '@noble/hashes/sha3.js';
-import {
-  bytesToHex,
-  concatBytes,
-  hexToBytes,
-  utf8ToBytes,
-  type TArg,
-} from '@noble/hashes/utils.js';
-import {
-  add0x,
-  amounts,
-  astring,
-  deepFreeze,
-  ethHex,
-  isBytes,
-  strip0x,
-  type TRet,
-} from '../utils.ts';
+import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
+import { add0x, amounts, astring, deepFreeze, ethHex, isBytes, strip0x } from '../utils.ts';
 import { RLP } from './rlp.ts';
 
 type ParsedAddress = {
@@ -27,16 +12,16 @@ type ParsedAddress = {
 type AddressUtils = {
   parse: (address: string) => ParsedAddress;
   addChecksum: (nonChecksummedAddress: string) => string;
-  fromPublicKey: (key: TArg<string | Uint8Array>) => string;
-  fromPrivateKey: (key: TArg<string | Uint8Array>) => string;
+  fromPublicKey: (key: string | Uint8Array) => string;
+  fromPrivateKey: (key: string | Uint8Array) => string;
   random: () => { privateKey: string; address: string };
   isValid: (checksummedAddress: string) => boolean;
   isValidPrivateKey: (key: string | Uint8Array) => boolean;
   getCreateAddress: (from: string, nonce: bigint | number) => string;
   getCreate2Address: (
     from: string,
-    salt: TArg<string | Uint8Array>,
-    initCodeHash: TArg<string | Uint8Array>
+    salt: string | Uint8Array,
+    initCodeHash: string | Uint8Array
   ) => string;
 };
 
@@ -98,7 +83,7 @@ export function isValidAddress(checksummedAddress: string, allowEmpty = false): 
   return addChecksum(low, allowEmpty) === checksummedAddress;
 }
 
-export const addr: TRet<AddressUtils> = /* @__PURE__ */ deepFreeze({
+export const addr: AddressUtils = /* @__PURE__ */ deepFreeze({
   /**
    * Splits an address into its optional `0x` prefix and 40-char hex body.
    * Throws on anything that is not a 40-char (or prefixed 42-char) hex string.
@@ -116,7 +101,7 @@ export const addr: TRet<AddressUtils> = /* @__PURE__ */ deepFreeze({
   /**
    * Creates address from secp256k1 public key.
    */
-  fromPublicKey: (key: TArg<string | Uint8Array>): string => {
+  fromPublicKey: (key: string | Uint8Array): string => {
     if (!key) throw new Error('invalid public key: ' + key);
     if (typeof key === 'string') key = hexToBytes(strip0x(key));
     const pub65b = secp256k1.Point.fromBytes(key).toBytes(false);
@@ -128,7 +113,7 @@ export const addr: TRet<AddressUtils> = /* @__PURE__ */ deepFreeze({
   /**
    * Creates address from ETH private key in hex or ui8a format.
    */
-  fromPrivateKey: (key: TArg<string | Uint8Array>): string => {
+  fromPrivateKey: (key: string | Uint8Array): string => {
     if (typeof key === 'string') key = hexToBytes(strip0x(key));
     return addr.fromPublicKey(secp256k1.getPublicKey(key, false));
   },
@@ -191,8 +176,8 @@ export const addr: TRet<AddressUtils> = /* @__PURE__ */ deepFreeze({
    */
   getCreate2Address: (
     from: string,
-    salt: TArg<string | Uint8Array>,
-    initCodeHash: TArg<string | Uint8Array>
+    salt: string | Uint8Array,
+    initCodeHash: string | Uint8Array
   ): string => {
     // Preserve EIP-55 typo detection when the deployer is supplied with mixed casing.
     if (!isValidAddress(from)) throw new Error('address checksum does not match');

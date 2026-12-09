@@ -1,4 +1,4 @@
-import { createDecimal, deepFreeze, type TArg } from '../utils.ts';
+import { createDecimal, deepFreeze } from '../utils.ts';
 import { addHints } from './common.ts';
 import { type HintOpt } from './decoder.ts';
 
@@ -11,19 +11,19 @@ const _abi = () => [
 type ABI = ReturnType<typeof _abi>;
 export const ABI: ABI = /* @__PURE__ */ deepFreeze(/* @__PURE__ */ _abi());
 
-const meta = (opt: TArg<HintOpt>): { decimals: number; symbol: string } => {
+const meta = (opt: HintOpt): { decimals: number; symbol: string } => {
   const info = opt.contractInfo;
   if (!info || info.decimals === undefined || !info.symbol) throw new Error('Not enough info');
   return { decimals: info.decimals, symbol: info.symbol };
 };
 export const hints = {
-  Approval(v: any, opt: TArg<HintOpt>) {
+  Approval(v: any, opt: HintOpt) {
     const m = meta(opt);
     return `Allow ${v.spender} spending up to ${createDecimal(m.decimals).encode(v.value)} ${
       m.symbol
     } from ${v.owner}`;
   },
-  Transfer(v: any, opt: TArg<HintOpt>) {
+  Transfer(v: any, opt: HintOpt) {
     const m = meta(opt);
     return `Transfer ${createDecimal(m.decimals).encode(v.value)} ${m.symbol} from ${v.from} to ${
       v.to

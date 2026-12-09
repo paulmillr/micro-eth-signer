@@ -1,5 +1,5 @@
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { add0x, deepFreeze, type TArg } from '../utils.ts';
+import { add0x, deepFreeze } from '../utils.ts';
 import { addHook } from './common.ts';
 import { type Decoder, type HintOpt, type SignatureInfo } from './decoder.ts';
 
@@ -17,9 +17,9 @@ const ABI_MULTICALL = /* @__PURE__ */ deepFreeze(
   /* @__PURE__ */ addHook(
     _ABI,
     'multicall',
-    (d: TArg<Decoder>, contract: string, info: SignatureInfo, opt: TArg<HintOpt>) => {
+    (d: Decoder, contract: string, info: SignatureInfo, opt: HintOpt) => {
       const decoded = (info.value as Uint8Array[]).map((data) => {
-        const call = (d as Decoder).decode(contract, data, opt as HintOpt);
+        const call = d.decode(contract, data, opt);
         if (call && !Array.isArray(call)) return call;
         // When the path includes unknown contract (e.g. custom method on top of ERC-20)
         // We return unknownAbi

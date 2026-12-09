@@ -8,7 +8,6 @@ import {
 } from '../abi/index.ts';
 import type { ClearSigTokens } from '../clearsig.ts';
 import { Transaction } from '../core/tx.ts';
-import type { TArg, TRet } from '../utils.ts';
 import type { RpcClient } from '../net.ts';
 import { tokenInfo, tokenURI } from './tokens.ts';
 
@@ -34,7 +33,7 @@ export async function discoverTx(
   prov: RpcClient,
   transaction: string | ReturnType<typeof Transaction.fromHex>,
   clearSig: Record<string, ClearSigDef> = CLEARSIG_REPO,
-  opt: TArg<TxDecodeOpt & { tokens?: ClearSigTokens }> = {}
+  opt: TxDecodeOpt & { tokens?: ClearSigTokens } = {}
 ): Promise<ReturnType<typeof decodeTx>> {
   const tx = typeof transaction === 'string' ? Transaction.fromHex(transaction) : transaction;
   if (opt.chainId !== undefined && typeof opt.chainId !== 'bigint')
@@ -79,7 +78,7 @@ export async function txIntent(
   prov: RpcClient,
   transaction: string | ReturnType<typeof Transaction.fromHex>,
   clearSig?: Record<string, ClearSigDef>,
-  opt: TArg<TxDecodeOpt & { tokens?: ClearSigTokens }> = {}
+  opt: TxDecodeOpt & { tokens?: ClearSigTokens } = {}
 ): Promise<string | undefined> {
   try {
     const decoded = await discoverTx(prov, transaction, clearSig, opt);
@@ -100,7 +99,7 @@ export async function txIntent(
 export function clearSigCallbacks(
   prov: RpcClient,
   chainId: bigint = MAINNET_CHAIN_ID
-): TRet<ClearSigOpt> {
+): ClearSigOpt {
   if (typeof chainId !== 'bigint')
     throw new TypeError(`clearSigCallbacks: expected bigint chainId, got ${typeof chainId}`);
   let verified: Promise<void> | undefined;

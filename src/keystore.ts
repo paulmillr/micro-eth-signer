@@ -27,7 +27,7 @@ import {
   utf8ToBytes,
 } from '@noble/hashes/utils.js';
 import { addr } from './index.ts';
-import { deepFreeze, isBytes, isObject, strip0x, type TArg, type TRet } from './utils.ts';
+import { deepFreeze, isBytes, isObject, strip0x } from './utils.ts';
 
 // treeshake: single helpers should not keep the full longSignatures/fields objects live.
 const _0n = /* @__PURE__ */ BigInt(0);
@@ -37,14 +37,14 @@ const _8n = /* @__PURE__ */ BigInt(8);
 // ## Consensus layer keystores
 // ============================
 
-function clean(...bufs: TArg<Uint8Array>[]) {
+function clean(...bufs: Uint8Array[]) {
   for (let buf of bufs) {
     buf.fill(0);
   }
 }
 
 // Octet Stream to Integer
-function os2ip(bytes: TArg<Uint8Array>): bigint {
+function os2ip(bytes: Uint8Array): bigint {
   let result = _0n;
   for (let i = 0; i < bytes.length; i++) {
     const byte = bytes[i]!;
@@ -57,7 +57,7 @@ function os2ip(bytes: TArg<Uint8Array>): bigint {
 // Integer to Octet Stream
 // Narrow RFC 8017 helper: current callers only serialize uint32-scale values,
 // so the JS-number + >>> loop is intentionally not a general bigint I2OSP.
-function i2osp(value: number, length: number): TRet<Uint8Array> {
+function i2osp(value: number, length: number): Uint8Array<ArrayBuffer> {
   if (value < 0 || value >= _1n << BigInt(8 * length)) {
     throw new RangeError(`bad I2OSP call: value=${value} length=${length}`);
   }
@@ -69,7 +69,7 @@ function i2osp(value: number, length: number): TRet<Uint8Array> {
   return new Uint8Array(res);
 }
 
-function ikmToLamportSK(ikm: TArg<Uint8Array>, salt: TArg<Uint8Array>) {
+function ikmToLamportSK(ikm: Uint8Array, salt: Uint8Array) {
   // ERC-2333 IKM_to_lamport_SK: HKDF-Expand uses info="" and L=32*255,
   // so split the OKM into 255 SHA-256-sized Lamport chunks.
   const okm = hkdf(sha256, ikm, salt, undefined, 32 * 255);
@@ -82,7 +82,7 @@ function assertUint32(index: number) {
     throw new RangeError('Expected valid uint32 number');
 }
 
-function parentSKToLamportPK(parentSK: TArg<Uint8Array>, index: number): TRet<Uint8Array> {
+function parentSKToLamportPK(parentSK: Uint8Array, index: number): Uint8Array<ArrayBuffer> {
   // ERC-2333 parent_SK_to_lamport_PK step 1 is IKM = I2OSP(parent_SK, 32),
   // so only the canonical 32-byte parent secret encoding is accepted.
   parentSK = abytes(parentSK, 32, 'parentSK');
@@ -114,9 +114,9 @@ function parentSKToLamportPK(parentSK: TArg<Uint8Array>, index: number): TRet<Ui
  * ```
  */
 export function hkdfModR(
-  ikm: TArg<Uint8Array>,
-  keyInfo: TArg<Uint8Array> = Uint8Array.of()
-): TRet<Uint8Array> {
+  ikm: Uint8Array,
+  keyInfo: Uint8Array = Uint8Array.of()
+): Uint8Array<ArrayBuffer> {
   ikm = abytes(ikm, undefined, 'ikm');
   // ERC-2333 hkdf_mod_r input requires IKM to be a secret octet string >= 256 bits.
   if (ikm.length < 32) throw new RangeError('Expected ikm to be at least 32 bytes');
@@ -148,7 +148,7 @@ export function hkdfModR(
  * deriveMaster(seed);
  * ```
  */
-export function deriveMaster(seed: TArg<Uint8Array>): TRet<Uint8Array> {
+export function deriveMaster(seed: Uint8Array): Uint8Array<ArrayBuffer> {
   seed = abytes(seed, undefined, 'seed');
   // ERC-2333 derive_master_SK input requires seed source entropy >= 256 bits.
   if (seed.length < 32) throw new RangeError('Expected seed to be at least 32 bytes');
@@ -171,7 +171,7 @@ export function deriveMaster(seed: TArg<Uint8Array>): TRet<Uint8Array> {
  * deriveChild(deriveMaster(seed), 0);
  * ```
  */
-export function deriveChild(parentKey: TArg<Uint8Array>, index: number): TRet<Uint8Array> {
+export function deriveChild(parentKey: Uint8Array, index: number): Uint8Array<ArrayBuffer> {
   return hkdfModR(parentSKToLamportPK(parentKey, index));
 }
 
@@ -192,7 +192,7 @@ export function deriveChild(parentKey: TArg<Uint8Array>, index: number): TRet<Ui
  * deriveSeedTree(seed, 'm/12381/3600/0/0');
  * ```
  */
-export function deriveSeedTree(seed: TArg<Uint8Array>, path: string): TRet<Uint8Array> {
+export function deriveSeedTree(seed: Uint8Array, path: string): Uint8Array<ArrayBuffer> {
   if (typeof path !== 'string') throw new TypeError('Derivation path must be string');
   const indices = path.split('/');
   if (indices.shift() !== 'm') throw new RangeError('First character of path must be "m"');
@@ -236,13 +236,13 @@ export type EIP2334KeyType = (typeof EIP2334_KEY_TYPES)[number];
  * ```
  */
 export function deriveEIP2334Key(
-  seed: TArg<Uint8Array>,
+  seed: Uint8Array,
   type: EIP2334KeyType,
   index: number
-): TRet<{
-  key: Uint8Array;
+): {
+  key: Uint8Array<ArrayBuffer>;
   path: string;
-}> {
+} {
   if (!isBytes(seed)) throw new TypeError('Valid seed expected');
   // ERC-2334 validator paths are derived by ERC-2333, whose derive_master_SK
   // input requires seed source entropy >= 256 bits.
@@ -281,9 +281,9 @@ export function deriveEIP2334Key(
  * ```
  */
 export function deriveEIP2334SigningKey(
-  withdrawalKey: TArg<Uint8Array>,
+  withdrawalKey: Uint8Array,
   index = 0
-): TRet<Uint8Array> {
+): Uint8Array<ArrayBuffer> {
   withdrawalKey = abytes(withdrawalKey, 32, 'withdrawal key');
   assertUint32(index);
   return deriveChild(withdrawalKey, index);
@@ -306,7 +306,7 @@ function normalizePassword(s: string): string {
   return out;
 }
 
-function UUIDv4(buf: TArg<Uint8Array>): string {
+function UUIDv4(buf: Uint8Array): string {
   // Clone before setting version/variant bits so callers keep the original 16
   // random bytes unchanged.
   buf = Uint8Array.from(abytes(buf, 16, 'uuid'));
@@ -461,10 +461,10 @@ function validateKeystore<T extends KDFType>(store: Keystore<T>, strict = true) 
 // keystore file, so imports must derive from stored params.
 function deriveEIP2335Key(
   password: string,
-  salt: TArg<Uint8Array>,
+  salt: Uint8Array,
   kdf: KDFType,
   params: KDFParams<KDFType> = KDFS[kdf]
-): TRet<Uint8Array> {
+): Uint8Array<ArrayBuffer> {
   const pass = utf8ToBytes(normalizePassword(password));
   if (kdf === 'scrypt') {
     assertKDFParams(kdf, params);
@@ -501,7 +501,7 @@ function deriveEIP2335Key(
 export function decryptEIP2335Keystore<T extends KDFType>(
   store: Keystore<T>,
   password: string
-): TRet<Uint8Array> {
+): Uint8Array<ArrayBuffer> {
   validateKeystore(store);
   const c = store.crypto;
   // Serialized hex may be 0x-prefixed or uppercase. Parse and validate before
@@ -703,7 +703,7 @@ export class EIP2335Keystore<T extends KDFType> {
 export function createDerivedEIP2334Keystores<T extends KDFType>(
   password: string,
   kdf: T,
-  seed: TArg<Uint8Array>,
+  seed: Uint8Array,
   keyType: EIP2334KeyType,
   indexes: number[]
 ): Keystore<T>[] {
@@ -744,9 +744,9 @@ type EncryptedJsonOpts = Partial<{
 }>;
 
 type EncryptedJsonV3Params = Required<Omit<EncryptedJsonOpts, 'salt' | 'iv' | 'uuid'>> & {
-  salt: Uint8Array;
-  iv: Uint8Array;
-  uuid: Uint8Array;
+  salt: Uint8Array<ArrayBuffer>;
+  iv: Uint8Array<ArrayBuffer>;
+  uuid: Uint8Array<ArrayBuffer>;
 };
 
 type EncryptedJsonScryptParams = {
@@ -803,13 +803,13 @@ export type LegacySaleKeystore = {
   email?: string;
 };
 
-const fromHex = (hex: string): TRet<Uint8Array> => hexToBytes(strip0x(hex));
+const fromHex = (hex: string): Uint8Array<ArrayBuffer> => hexToBytes(strip0x(hex));
 
-function addrFromPriv(privateKey: TArg<Uint8Array>): string {
+function addrFromPriv(privateKey: Uint8Array): string {
   return addr.fromPrivateKey(privateKey).slice(2).toLowerCase();
 }
 
-function assertPriv(privateKey: TArg<Uint8Array>): TRet<Uint8Array> {
+function assertPriv(privateKey: Uint8Array): Uint8Array<ArrayBuffer> {
   if (!secp256k1.utils.isValidSecretKey(privateKey)) throw new Error('invalid private key');
   return Uint8Array.from(privateKey);
 }
@@ -822,10 +822,10 @@ function assertCipher(cipher: string): void {
 
 function prepareBytes(
   name: string,
-  value: TArg<string | Uint8Array | undefined>,
+  value: string | Uint8Array | undefined,
   randomLength: number,
   hexLength?: number
-): TRet<Uint8Array> {
+): Uint8Array<ArrayBuffer> {
   if (value === undefined) return randomBytes(randomLength);
   if (typeof value === 'string') {
     const hex = strip0x(value);
@@ -846,7 +846,7 @@ function prepareBytes(
   throw new Error(`invalid ${name}: expected string or Uint8Array`);
 }
 
-function prepEncParams(opts: TArg<EncryptedJsonOpts> = {}): TRet<EncryptedJsonV3Params> {
+function prepEncParams(opts: EncryptedJsonOpts = {}): EncryptedJsonV3Params {
   const cipher = opts.cipher ?? 'aes-128-ctr';
   assertCipher(cipher);
   return {
@@ -860,15 +860,10 @@ function prepEncParams(opts: TArg<EncryptedJsonOpts> = {}): TRet<EncryptedJsonV3
     n: opts.n ?? 262144,
     r: opts.r ?? 8,
     p: opts.p ?? 1,
-  } as TRet<EncryptedJsonV3Params>;
+  };
 }
 
-function initCipher(
-  cipher: string,
-  key: TArg<Uint8Array>,
-  iv: TArg<Uint8Array>,
-  pkcs7Padding = false
-) {
+function initCipher(cipher: string, key: Uint8Array, iv: Uint8Array, pkcs7Padding = false) {
   assertCipher(cipher);
   return cipher === 'aes-128-ctr' ? ctr(key, iv) : cbc(key, iv, { disablePadding: !pkcs7Padding });
 }
@@ -876,8 +871,8 @@ function initCipher(
 async function deriveKey(
   password: string,
   kdf: string,
-  params: TArg<EncryptedJsonKDFParams>
-): Promise<TRet<Uint8Array>> {
+  params: EncryptedJsonKDFParams
+): Promise<Uint8Array<ArrayBuffer>> {
   const pass = utf8ToBytes(password);
   if (kdf === 'scrypt') {
     assertKDFParams(kdf, params);
@@ -940,7 +935,7 @@ export async function privFromLegacyKeystore(
   keystore: LegacyKeystore,
   password: string,
   nonStrict = false
-): Promise<TRet<Uint8Array>> {
+): Promise<Uint8Array<ArrayBuffer>> {
   if (typeof keystore !== 'object') throw new Error('expected parsed json');
   const keyst = nonStrict ? lowerCase(keystore) : keystore;
   if (keyst.version !== 3) throw new Error('Not a V3 keystore');
@@ -979,10 +974,10 @@ export async function privFromLegacyKeystore(
  * ```
  */
 export async function privToLegacyKeystore(
-  privKey: TArg<string | Uint8Array>,
+  privKey: string | Uint8Array,
   password: string,
-  opts?: TArg<EncryptedJsonOpts>
-): Promise<TRet<LegacyKeystore>> {
+  opts?: EncryptedJsonOpts
+): Promise<LegacyKeystore> {
   const key = assertPriv(typeof privKey === 'string' ? fromHex(privKey) : privKey);
   let derivedKey: Uint8Array | undefined;
   try {
@@ -1038,7 +1033,7 @@ export async function privToLegacyKeystore(
 export async function privFromLegacySaleKeystore(
   keystore: LegacySaleKeystore,
   password: string
-): Promise<TRet<Uint8Array>> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const encseed = fromHex(keystore.encseed);
   if (encseed.length < 32 || (encseed.length - 16) % 16 !== 0) {
     throw new Error('Invalid Ethereum legacy sale keystore');

@@ -20,8 +20,6 @@ import {
   isObject,
   omit,
   weieth,
-  type TArg,
-  type TRet,
 } from './utils.ts';
 import type { ContractInfo, FnArg } from './abi/decoder.ts';
 import { ARRAY_RE, mapArgs, mapComponent, type Component } from './abi/mapper.ts';
@@ -72,7 +70,7 @@ export type Ctx = {
   chainId?: bigint;
 };
 /** EIP-712 clear-signing input: the same typed-data object passed to signTyped. */
-export type ClearSigTypedInput = TArg<TypedData<EIP712Types, string>>;
+export type ClearSigTypedInput = TypedData<EIP712Types, string>;
 /** Formatted field emitted for UI rows and structured intent spans. */
 export type ClearSigField = {
   /** Wallet-ready formatted display value. */
@@ -214,7 +212,7 @@ type TupleArg = Component<string> & { components: Component<string>[] };
 // indexes descriptor files. Keep that shape conversion here so abi.ts does not
 // need to know how to recognize ERC-7730 descriptor objects.
 export const _source = (
-  src: TArg<ClearSigSource | undefined>
+  src: ClearSigSource | undefined
 ): { files?: Record<string, ClearSigDef>; inline: boolean } => {
   if (!src) return { inline: false };
   if (Array.isArray(src))
@@ -240,7 +238,7 @@ const eip712Key = (key: string) => ethHex.encode(keccak_256(utf8ToBytes(key)));
 // ERC-7730 EIP-712 format keys are encodeType strings. Use the signer helper
 // for canonical messages; fallback is intentionally looser because registry
 // vectors include non-standard identifiers that only need descriptor matching.
-const typedKey = (typed: TArg<TypedData<EIP712Types, string>>) => {
+const typedKey = (typed: TypedData<EIP712Types, string>) => {
   try {
     return encodeType(typed.types, typed.primaryType);
   } catch {}
@@ -406,12 +404,11 @@ const cast = {
   },
   // ERC-7730 does not define scalar slice byte semantics; with an ABI component,
   // decoded scalars become their canonical ABI bytes (declared-width integers, etc).
-  bytes(v: unknown, c?: Component<string>): TRet<Uint8Array> {
-    if (c && /^u?int[0-9]*$/.test(c.type))
-      return mapComponent(c).encode(v as never) as TRet<Uint8Array>;
+  bytes(v: unknown, c?: Component<string>): Uint8Array {
+    if (c && /^u?int[0-9]*$/.test(c.type)) return mapComponent(c).encode(v as never);
     if (c && c.type === 'bool') {
       if (typeof v !== 'boolean') throw new Error(`clearSig: expected bool, got ${cast.raw(v)}`);
-      return new Uint8Array([v ? 1 : 0]) as TRet<Uint8Array>;
+      return new Uint8Array([v ? 1 : 0]);
     }
     let b: Uint8Array | undefined;
     if (c && c.type === 'address') b = ethHex.decode(cast.address(v));
@@ -420,7 +417,7 @@ const cast = {
     if (!b) throw new Error(`clearSig: expected bytes, got ${cast.raw(v)}`);
     // bytesN keeps its actual payload but validates length through the ABI coder.
     if (c && /^bytes[0-9]{1,2}$/.test(c.type)) mapComponent(c).encode(b as never);
-    return b as TRet<Uint8Array>;
+    return b;
   },
 };
 /**
@@ -431,24 +428,22 @@ const cast = {
 export const _chain = (v: unknown = _1n): bigint => cast.chain(v);
 // ERC-7730 EIP-712 render context is the typed-data domain, not the message:
 // `verifyingContract` is the signing target and `chainId` stays optional for no-match checks.
-const typedCtx = (domain: Any): TRet<Ctx> =>
-  ({
-    to: domain.verifyingContract,
-    chainId: domain.chainId === undefined ? undefined : cast.chain(domain.chainId),
-  }) as TRet<Ctx>;
+const typedCtx = (domain: Any): Ctx => ({
+  to: domain.verifyingContract,
+  chainId: domain.chainId === undefined ? undefined : cast.chain(domain.chainId),
+});
 const deployments = (context: Any): Any[] => [
   ...((context.contract && context.contract.deployments) || []),
   ...((context.eip712 && context.eip712.deployments) || []),
 ];
-const tokenMeta = (token: Any): TRet<ClearSigToken> =>
-  ({
-    name: token.name,
-    symbol: token.ticker || token.symbol,
-    decimals: token.decimals,
-  }) as TRet<ClearSigToken>;
+const tokenMeta = (token: Any): ClearSigToken => ({
+  name: token.name,
+  symbol: token.ticker || token.symbol,
+  decimals: token.decimals,
+});
 // Compiled path evaluator plus the metadata renderers need: shown path, rootedness,
 // multi-value, and interpolation aliases for registry `[]` path forms.
-type PathEval = ((root: TArg<PathRoot>) => unknown) & {
+type PathEval = ((root: PathRoot) => unknown) & {
   path: string;
   root: boolean;
   many: boolean;
@@ -461,7 +456,7 @@ type Tok =
   | { t: 'all' }
   | { t: 'slice'; a?: number; b?: number };
 type PathRun = {
-  root: TArg<PathRoot>;
+  root: PathRoot;
   obj: unknown;
   idx: number;
   toks: Tok[];
@@ -472,12 +467,12 @@ type PathRun = {
 // Recursive calls pass `PathRun` so path evaluation stays in this function instead
 // of drifting into separate ad-hoc walkers.
 type JsonPath = {
-  (path: string, base?: string): TRet<PathEval>;
-  (path: string, base: string, run: TArg<PathRun>): unknown;
+  (path: string, base?: string): PathEval;
+  (path: string, base: string, run: PathRun): unknown;
 };
-const jsonPath = ((path: string, base = '', run?: TArg<PathRun>): unknown => {
+const jsonPath = ((path: string, base = '', run?: PathRun): unknown => {
   if (run) {
-    const r = run as PathRun;
+    const r = run;
     if (r.idx >= r.toks.length) return r.obj;
     const tok = r.toks[r.idx];
     const spread = (items: unknown[]) => {
@@ -598,7 +593,7 @@ const jsonPath = ((path: string, base = '', run?: TArg<PathRun>): unknown => {
   }
   const many = toks.some((t) => t.t === 'all' || t.t === 'slice');
   return Object.assign(
-    (root: TArg<PathRoot>) => {
+    (root: PathRoot) => {
       const data = root['#'];
       const abi =
         isObject(data) && Object.hasOwn(data, ABI_FN)
@@ -614,7 +609,7 @@ const jsonPath = ((path: string, base = '', run?: TArg<PathRun>): unknown => {
       });
     },
     { path: shown, root: rooted, many }
-  ) as TRet<PathEval>;
+  );
 }) as JsonPath;
 // Descriptor constraints (visible.mustMatch/ifNotIn, eip712.domain) are JSON literals
 // compared against runtime values where numbers may decode as bigint (uint256 chainId).
@@ -634,12 +629,11 @@ const same = (a: unknown, b: unknown) => {
 const packed = (v: unknown) =>
   typeof v === 'bigint' ? add0x(bytesToHex(numberToBytesBE(v, 32).slice(-20))) : v;
 // Chain display data: caller resolver wins over the bundled offline table.
-const chainMeta = async (id: bigint, opt: TArg<ClearSigOpt>): Promise<ClearSigChain> => {
-  const o = opt as ClearSigOpt;
-  const resolved = o.resolveChain && (await o.resolveChain({ chainId: id }));
+const chainMeta = async (id: bigint, opt: ClearSigOpt): Promise<ClearSigChain> => {
+  const resolved = opt.resolveChain && (await opt.resolveChain({ chainId: id }));
   return { ...CHAINS[Number(id)], ...resolved };
 };
-const native = async (value: unknown, chainId: unknown, opt: TArg<ClearSigOpt>) => {
+const native = async (value: unknown, chainId: unknown, opt: ClearSigOpt) => {
   const id = cast.chain(chainId === undefined ? _1n : chainId);
   const ticker = (await chainMeta(id, opt)).ticker || 'ETH';
   return `${weieth.encode(cast.integer(value))} ${ticker}`;
@@ -664,7 +658,7 @@ type FormatArg = {
   /** Trusted-name lookup via a resolver, restricted by descriptor sources/types. */
   named: <R>(r: Resolve<R, ClearSigName> | undefined, extra: R) => Promise<string | undefined>;
 };
-const hasAddr = (list: unknown, address: string, arg: TArg<FormatArg['arg']>) =>
+const hasAddr = (list: unknown, address: string, arg: FormatArg['arg']) =>
   arr(list).some((i: unknown) => address === cast.address(arg(i)).toLowerCase());
 // Formatter-specific display behavior stays centralized here, keyed by descriptor
 // `format`; unsupported formats fall back to cast.raw in format() below.
@@ -822,10 +816,7 @@ const cleanDeployments = (deployments: Any[] = []): Deployment[] =>
     .filter(
       (d, i, a) => a.findIndex((j) => j.address === d.address && j.chainId === d.chainId) === i
     );
-const eip712ContextMatches = (
-  desc: TArg<Any>,
-  typed: TArg<TypedData<EIP712Types, string>>
-): boolean => {
+const eip712ContextMatches = (desc: Any, typed: TypedData<EIP712Types, string>): boolean => {
   const eip = (desc.context || {}).eip712;
   if (!eip) return true;
   const domain = typed.domain as Any;
@@ -891,7 +882,7 @@ const resolveRepo = (files: Record<string, Any>, key: string, seen: string[] = [
  * @returns Frozen calldata and EIP-712 repository indexes.
  * @throws If descriptor includes cannot be resolved or repository validation fails. {@link Error}
  */
-export const repository = (files: Record<string, ClearSigDef>): TRet<ClearSigRepository> => {
+export const repository = (files: Record<string, ClearSigDef>): ClearSigRepository => {
   const src: Record<string, Any> = {};
   for (const k of Object.keys(files)) src[k] = cloneDeep(files[k]);
   const descriptors = Object.keys(src).map((name) => ({ name, desc: resolveRepo(src, name) }));
@@ -927,10 +918,10 @@ export const repository = (files: Record<string, ClearSigDef>): TRet<ClearSigRep
   const generic: ClearSigRepositoryEntry[] = [];
   const eip712ByChain: ClearSigRepository['eip712'] = {};
   const factoryEntries: ClearSigFactoryEntry[] = [];
-  const env = (opt_: TArg<ClearSigOpt>, chainId: bigint) => {
+  const env = (opt_: ClearSigOpt, chainId: bigint) => {
     const opt = opt_ as RunOpt;
     const all = { ...tokenContracts[`${chainId}`], ...opt.contracts };
-    return { contracts: all, opt: { ...(opt as ClearSigOpt), contracts: all } as RunOpt };
+    return { contracts: all, opt: { ...opt, contracts: all } as RunOpt };
   };
   const eip712Index = (chainId: bigint, address: string) => {
     const byAddr = eip712ByChain[`${chainId}`] || (eip712ByChain[`${chainId}`] = {});
@@ -954,9 +945,9 @@ export const repository = (files: Record<string, ClearSigDef>): TRet<ClearSigRep
     key: string,
     fn: ParsedFn,
     source: number
-  ): TRet<ClearSigRepositoryEntry> =>
+  ): ClearSigRepositoryEntry =>
     Object.assign(
-      async (input: TArg<Ctx | ClearSigTypedInput>, opt: TArg<ClearSigOpt> = {}) => {
+      async (input: Ctx | ClearSigTypedInput, opt: ClearSigOpt = {}) => {
         const call = input as Ctx;
         const ctx: Ctx = {
           to: call.to,
@@ -984,9 +975,10 @@ export const repository = (files: Record<string, ClearSigDef>): TRet<ClearSigRep
         );
       },
       { fn, source }
-    ) as TRet<ClearSigRepositoryEntry>;
-  const typedEntry = (desc: Any, key: string): TRet<ClearSigRepositoryEntry> =>
-    (async (input: TArg<Ctx | ClearSigTypedInput>, opt: TArg<ClearSigOpt> = {}) => {
+    );
+  const typedEntry =
+    (desc: Any, key: string): ClearSigRepositoryEntry =>
+    async (input: Ctx | ClearSigTypedInput, opt: ClearSigOpt = {}) => {
       const typed = input as TypedData<EIP712Types, string>;
       if (!eip712ContextMatches(desc, typed)) return;
       const domain = typed.domain as Any;
@@ -1002,7 +994,7 @@ export const repository = (files: Record<string, ClearSigDef>): TRet<ClearSigRep
         e.contracts,
         e.opt
       );
-    }) as TRet<ClearSigRepositoryEntry>;
+    };
   let source = 0;
   for (const { desc } of descriptors) {
     const src = source++;
@@ -1067,26 +1059,25 @@ export const repository = (files: Record<string, ClearSigDef>): TRet<ClearSigRep
     eip712: eip712ByChain,
     factories: factoryEntries,
   };
-  return deepFreeze(repo) as TRet<ClearSigRepository>;
+  return deepFreeze(repo);
 };
 
 // Turns a matched format into the public result: calldata and EIP-712 matching
 // differ, but field rendering and interpolation are identical.
 const render = async (
-  match: TArg<Match>,
+  match: Match,
   descs: Any[],
-  contracts_: TArg<Record<string, ClearSigToken>>,
-  opts: TArg<ClearSigOpt>
+  contracts: Record<string, ClearSigToken>,
+  opts: ClearSigOpt
 ): Promise<ClearSigResult> => {
-  const data = match.data as Any;
-  const ctx = match.ctx as Ctx;
-  const desc = match.desc as Any;
-  const contracts = contracts_ as Record<string, ClearSigToken>;
-  const opt = { ...(opts as ClearSigOpt), contracts };
-  const root = (each?: number): TRet<PathRoot> => {
+  const data = match.data;
+  const ctx = match.ctx;
+  const desc = match.desc;
+  const opt = { ...opts, contracts };
+  const root = (each?: number): PathRoot => {
     const r: PathRoot = { '#': data, '@': ctx, $: desc };
     if (each !== undefined) r[PATH_INDEX] = each;
-    return r as TRet<PathRoot>;
+    return r;
   };
   const val = (path: string, each?: number, base = '') => jsonPath(path, base)(root(each));
   // Formatter params can be literals, rooted paths, or maps over decoded values.
@@ -1178,13 +1169,12 @@ const render = async (
         for (const k of paramKeys)
           if (Object.hasOwn(p, k) && Object.hasOwn(p, `${k}Path`))
             throw new Error(`clearSig: cannot combine ${k} and ${k}Path`);
-        const req = <T extends Any>(extra: T): TRet<T & Req> =>
-          ({
-            ...extra,
-            descriptor: desc,
-            field: displayField,
-            context: ctx,
-          }) as TRet<T & Req>;
+        const req = <T extends Any>(extra: T): T & Req => ({
+          ...extra,
+          descriptor: desc,
+          field: displayField,
+          context: ctx,
+        });
         let formatted: string | undefined;
         // ERC-7730 encryption fallback: real FHEVM decryption is out of scope, so an
         // undecryptable value displays fallbackLabel (or raw) instead of garbage.
@@ -1223,10 +1213,7 @@ const render = async (
                 return p[name] !== undefined ? arg(p[name], base, i) : fallback;
               },
               arg: (spec: unknown): unknown => arg(spec, base, i),
-              meta: async (
-                v_: unknown,
-                chainId?: unknown
-              ): Promise<TRet<ClearSigToken | undefined>> => {
+              meta: async (v_: unknown, chainId?: unknown): Promise<ClearSigToken | undefined> => {
                 // Token metadata for tokenAmount/tokenTicker stays offline by default:
                 // resolver first, then native sentinel, repository/caller metadata,
                 // and finally descriptor self-metadata.
@@ -1245,11 +1232,11 @@ const render = async (
                   return {
                     ...resolved,
                     symbol: resolved.symbol || resolved.ticker,
-                  } as TRet<ClearSigToken>;
+                  };
                 // Conventional native-token sentinel; resolveToken above can override per chain.
                 if (a === '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee')
-                  return { symbol: 'ETH', decimals: 18 } as TRet<ClearSigToken>;
-                if (contracts[a]) return contracts[a] as TRet<ClearSigToken>;
+                  return { symbol: 'ETH', decimals: 18 };
+                if (contracts[a]) return contracts[a];
                 // metadata.token describes the descriptor's own contract; match it only
                 // against declared deployments or the current target.
                 const token = (desc.metadata || {}).token;
@@ -1257,19 +1244,14 @@ const render = async (
                 const ds: Any[] = deployments(desc.context || {});
                 if (ctx.to) ds.push({ address: ctx.to });
                 for (const d of ds)
-                  if (d.address && d.address.toLowerCase() === a)
-                    return tokenMeta(token) as TRet<ClearSigToken>;
+                  if (d.address && d.address.toLowerCase() === a) return tokenMeta(token);
                 return;
               },
               // Nested calls display as one line: interpolation or intent plus labeled fields.
-              sub: async (call: TArg<Ctx>, d: Any | Any[] = descs): Promise<string | undefined> => {
+              sub: async (call: Ctx, d: Any | Any[] = descs): Promise<string | undefined> => {
                 const ropt = opt as RunOpt;
                 if (!ropt.renderCalldata) throw new Error('clearSig: no nested calldata renderer');
-                const r = await ropt.renderCalldata(
-                  d,
-                  call as Ctx,
-                  { ...ropt, contracts } as RunOpt
-                );
+                const r = await ropt.renderCalldata(d, call, { ...ropt, contracts } as RunOpt);
                 if (!r) return;
                 const rows = Object.entries(r.fields as Record<string, ClearSigField>).map(
                   ([label, f]) => `${label} ${f.value}`
@@ -1279,7 +1261,7 @@ const render = async (
               req,
               // ERC-7730 requires wallets to restrict trusted names to requested sources;
               // if the callback omits source/types, it is treated as already filtered.
-              named: async <R>(r: TArg<Resolve<R, ClearSigName> | undefined>, extra: R) => {
+              named: async <R>(r: Resolve<R, ClearSigName> | undefined, extra: R) => {
                 const got =
                   r &&
                   (await r(
@@ -1446,10 +1428,10 @@ const render = async (
  * ```
  */
 export async function eip712(
-  input: TArg<ClearSigTypedInput>,
-  opts: TArg<ClearSigOpt> = {}
+  input: ClearSigTypedInput,
+  opts: ClearSigOpt = {}
 ): Promise<ClearSigResult | undefined> {
-  const opt = opts as ClearSigOpt;
+  const opt = opts;
   const descriptors = opt.clearSig;
   if (!descriptors) return;
   const keys = ['types', 'primaryType', 'domain', 'message'];
