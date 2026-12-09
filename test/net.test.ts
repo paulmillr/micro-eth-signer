@@ -2307,9 +2307,7 @@ describe('Network', () => {
       mftch.jsonrpc(async (_url, opts) => {
         calls++;
         const request = JSON.parse(opts?.body);
-        return {
-          json: async () => ({ jsonrpc: '2.0', id: request.id, result: '0x' }),
-        };
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: '0x' }));
       }, 'http://rpc.invalid')
     );
     const outcome = await tokenInfo(
@@ -3180,16 +3178,17 @@ describe('Network', () => {
         calls++;
         if (calls <= 3) throw new Error('ECONNRESET');
         const request = JSON.parse(opts.body);
-        return {
-          json: async () =>
+        return new Response(
+          JSON.stringify(
             request.method === 'eth_blockNumber' || calls > 6
               ? { jsonrpc: '2.0', id: request.id, result: '0x1' }
               : {
                   jsonrpc: '2.0',
                   id: request.id,
                   error: { code: -32601, message: 'method not found' },
-                },
-        };
+                }
+          )
+        );
       }, 'http://rpc.invalid')
     );
     const outcome = async () =>
