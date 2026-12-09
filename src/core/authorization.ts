@@ -8,7 +8,6 @@ import {
   isObject,
   recoverPublicKey,
   sign,
-  type TRet,
 } from '../utils.ts';
 import { addr } from './address.ts';
 import { RLP } from './rlp.ts';
@@ -20,7 +19,7 @@ import {
 
 /** EIP-7702 Authorizations: sign a delegation request, recover its authority. */
 type AuthorizationHelpers = {
-  getHash: (req: AuthorizationRequest) => TRet<Uint8Array>;
+  getHash: (req: AuthorizationRequest) => Uint8Array<ArrayBuffer>;
   sign: (
     req: AuthorizationRequest,
     privateKey: string | Uint8Array,
@@ -28,13 +27,13 @@ type AuthorizationHelpers = {
   ) => AuthorizationItem;
   getAuthority: (item: AuthorizationItem) => string;
 };
-export const authorization: TRet<AuthorizationHelpers> = /* @__PURE__ */ deepFreeze({
+export const authorization: AuthorizationHelpers = /* @__PURE__ */ deepFreeze({
   /**
    * Keccak digest signed for an EIP-7702 authorization:
    * `keccak256(0x05 || rlp([chain_id, address, nonce]))`.
    * Useful when signing happens elsewhere, e.g. on a hardware wallet.
    */
-  getHash(req: AuthorizationRequest): TRet<Uint8Array> {
+  getHash(req: AuthorizationRequest): Uint8Array<ArrayBuffer> {
     // Safe to validate here: every structurally valid EIP-7702 authorization contains
     // exactly 20 address bytes; invalid chain, nonce, or signature values are separate.
     if (!addr.isValid(req.address)) throw new Error('address checksum does not match');

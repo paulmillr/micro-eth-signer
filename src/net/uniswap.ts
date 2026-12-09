@@ -1,5 +1,5 @@
 import { keccak_256 } from '@noble/hashes/sha3.js';
-import { concatBytes, hexToBytes, type TArg } from '@noble/hashes/utils.js';
+import { concatBytes, hexToBytes } from '@noble/hashes/utils.js';
 import { type ContractInfo, createContract } from '../abi/decoder.ts';
 import { TOKENS_BY_SYMBOL } from '../abi/index.ts';
 import { default as UNISWAP_V2_ROUTER, UNISWAP_V2_ROUTER_CONTRACT } from '../abi/uniswap-v2.ts';
@@ -11,7 +11,6 @@ import {
   ethHex,
   isBytes,
   type IWeb3Provider,
-  type TRet,
   weieth,
 } from '../utils.ts';
 
@@ -120,7 +119,7 @@ const commonBase = (token: { contract: string; symbol: string; decimals: number 
   symbol: token.symbol,
   decimals: token.decimals,
 });
-export const COMMON_BASES: TRet<CommonBase[]> = /* @__PURE__ */ (() =>
+export const COMMON_BASES: CommonBase[] = /* @__PURE__ */ (() =>
   [
     TOKENS_BY_SYMBOL.WETH,
     TOKENS_BY_SYMBOL.DAI,
@@ -268,11 +267,7 @@ const PAIR_CONTRACT = [
   },
 ] as const;
 
-export function create2(
-  from: TArg<Uint8Array>,
-  salt: TArg<Uint8Array>,
-  initCodeHash: TArg<Uint8Array>
-): string {
+export function create2(from: Uint8Array, salt: Uint8Array, initCodeHash: Uint8Array): string {
   const cat = concatBytes(new Uint8Array([255]), from, salt, initCodeHash);
   return ethHex.encode(keccak_256(cat).slice(12));
 }
@@ -399,7 +394,7 @@ export function txDataV2(
 ): {
   to: string;
   value: bigint;
-  data: any;
+  data: Uint8Array<ArrayBuffer>;
   allowance:
     | {
         token: string;
@@ -530,7 +525,7 @@ export const Fee: Record<string, number> = {
 };
 
 type Route = {
-  path?: TArg<Uint8Array>;
+  path?: Uint8Array;
   fee?: number;
   amountIn?: bigint;
   amountOut?: bigint;
@@ -605,21 +600,21 @@ export function txDataV3(
   to: string,
   input: string,
   output: string,
-  route: TArg<Route>,
+  route: Route,
   amountIn?: bigint,
   amountOut?: bigint,
   opt: TxOpt = DEFAULT_SWAP_OPT
-): TRet<{
+): {
   to: string;
   value: bigint;
-  data: TRet<Uint8Array>;
+  data: Uint8Array<ArrayBuffer>;
   allowance:
     | {
         token: string;
         amount: bigint;
       }
     | undefined;
-}> {
+} {
   opt = { ...DEFAULT_SWAP_OPT, ...opt };
   const err = 'Uniswap v3: ';
   if (!isValidUniAddr(input)) throw new Error(err + 'invalid input address');
@@ -672,12 +667,11 @@ export function txDataV3(
   args.amountInMaximum = addPercent(args.amountIn, opt.slippagePercent);
   args.amountOutMinimum = addPercent(args.amountOut, -opt.slippagePercent);
   const method = ('exact' + (amountIn ? 'Input' : 'Output') + (!args.path ? 'Single' : '')) as
-    | 'exactInput'
-    | 'exactOutput'
-    | 'exactInputSingle'
-    | 'exactOutputSingle';
+    'exactInput' | 'exactOutput' | 'exactInputSingle' | 'exactOutputSingle';
   // TODO: remove unknown
-  const calldatas = [(ROUTER_CONTRACT_V3[method].encodeInput as (v: unknown) => Uint8Array)(args)];
+  const calldatas = [
+    (ROUTER_CONTRACT_V3[method].encodeInput as (v: unknown) => Uint8Array<ArrayBuffer>)(args),
+  ];
   const mustRefund =
     input === 'eth' && (!!amountOut || (opt.sqrtPriceLimitX96 ?? BigInt(0)) !== BigInt(0));
   if (mustRefund) calldatas.push(ROUTER_CONTRACT_V3['refundETH'].encodeInput());
@@ -702,7 +696,7 @@ export function txDataV3(
     input !== 'eth'
       ? { token: input, amount: amountIn ? amountIn : args.amountInMaximum }
       : undefined;
-  return { to: UNISWAP_V3_ROUTER_CONTRACT, value, data: data as TRet<Uint8Array>, allowance };
+  return { to: UNISWAP_V3_ROUTER_CONTRACT, value, data, allowance };
 }
 
 // Here goes Exchange API. Everything above is SDK.

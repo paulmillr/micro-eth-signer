@@ -187,7 +187,7 @@ export class Transaction<T extends TxType> {
    * Converts transaction to RLP.
    * @param opts.includeSignature - whether to include signature. Default: true when signed
    */
-  toBytes(opts: { includeSignature?: boolean } = {}): Uint8Array {
+  toBytes(opts: { includeSignature?: boolean } = {}): Uint8Array<ArrayBuffer> {
     const includeSignature = opts.includeSignature ?? this.isSigned;
     // cloneDeep is not necessary here
     const data = Object.assign({}, this.raw);
@@ -220,7 +220,7 @@ export class Transaction<T extends TxType> {
   get v(): bigint | undefined {
     return decodeLegacyV(this.raw);
   }
-  private calcHash(includeSignature: boolean): Uint8Array {
+  private calcHash(includeSignature: boolean): Uint8Array<ArrayBuffer> {
     return keccak_256(this.toBytes({ includeSignature }));
   }
   /** Calculates MAXIMUM fee in wei that could be spent. */

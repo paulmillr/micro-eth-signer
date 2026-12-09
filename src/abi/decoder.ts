@@ -11,8 +11,6 @@ import {
   strip0x,
   zip,
   type IWeb3Provider,
-  type TArg,
-  type TRet,
   type Web3CallArgs,
 } from '../utils.ts';
 import {
@@ -62,8 +60,8 @@ type ContractMethodDecode<T extends FunctionType, O = ArgsType<T['outputs']>> =
 
 type ContractMethodEncode<T extends FunctionType, I = ArgsType<T['inputs']>> =
   IsEmptyArray<T['inputs']> extends true
-    ? { encodeInput: () => Uint8Array }
-    : { encodeInput: (v: I) => Uint8Array };
+    ? { encodeInput: () => Uint8Array<ArrayBuffer> }
+    : { encodeInput: (v: I) => Uint8Array<ArrayBuffer> };
 
 type ContractMethodGas<T extends FunctionType, I = ArgsType<T['inputs']>> =
   IsEmptyArray<T['inputs']> extends true
@@ -106,7 +104,7 @@ export type ContractMethodNet<T extends FunctionType> = ContractMethod<T> &
 // exposed as a string-indexed record even when callers assemble the ABI item by item.
 export type ParsedABI = (FnArg & { readonly __parsedAbi: true })[];
 export type ContractMethodUntyped = {
-  encodeInput: (v?: unknown) => Uint8Array;
+  encodeInput: (v?: unknown) => Uint8Array<ArrayBuffer>;
   decodeOutput: (b: Uint8Array) => unknown;
 };
 export type ContractMethodNetUntyped = ContractMethodUntyped & {
@@ -216,10 +214,10 @@ export type DecodedError = {
  * ```
  */
 export function decodeError(
-  data: TArg<string | Uint8Array>,
+  data: string | Uint8Array,
   abi?: ContractABI
 ): DecodedError | undefined {
-  const bytes = isBytes(data) ? data : ethHex.decode(data as string);
+  const bytes = isBytes(data) ? data : ethHex.decode(data);
   if (bytes.length === 0) return undefined; // reverted without a reason
   if (bytes.length < 4) throw new Error(`decodeError: wrong data length=${bytes.length}`);
   const selector = bytesToHex(bytes.subarray(0, 4));
@@ -268,17 +266,17 @@ export function createContract<T extends ArrLike<FnArg>>(
   abi: T,
   net: IWeb3Provider,
   contract?: string
-): TRet<ContractType<Writable<T>, IWeb3Provider>>;
+): ContractType<Writable<T>, IWeb3Provider>;
 export function createContract<T extends ArrLike<FnArg>>(
   abi: T,
   net?: undefined,
   contract?: string
-): TRet<ContractType<Writable<T>, undefined>>;
+): ContractType<Writable<T>, undefined>;
 export function createContract<T extends ArrLike<FnArg>>(
   abi: T,
   net?: IWeb3Provider,
   contract?: string
-): TRet<ContractType<Writable<T>, undefined>> {
+): ContractType<Writable<T>, undefined> {
   aarray(abi, 'abi');
   // Find non-uniq function names so we can handle overloads
   let nameCnt: Record<string, number> = {};
@@ -296,7 +294,7 @@ export function createContract<T extends ArrLike<FnArg>>(
     const sh = fnSigHash(fn);
     const inputs = fn.inputs && fn.inputs.length ? mapArgs(fn.inputs) : undefined;
     const outputs = fn.outputs ? mapArgs(fn.outputs) : undefined;
-    const decodeOutput = (b: TArg<Uint8Array>) => {
+    const decodeOutput = (b: Uint8Array) => {
       if (outputs && !isBytes(b))
         throw new TypeError('"b" expected Uint8Array, got type=' + typeof b);
       return outputs && outputs.decode(b);
@@ -341,7 +339,7 @@ export function deployContract(
   bytecodeHex: string,
   ...args: [] | [unknown]
 ): string;
-export function deployContract<T extends ArrLike<FnArg>, A extends TArg<DeployArgs<T>> & unknown[]>(
+export function deployContract<T extends ArrLike<FnArg>, A extends DeployArgs<T> & unknown[]>(
   abi: T,
   bytecodeHex: string,
   ...args: A
@@ -388,9 +386,9 @@ export type ContractEventType<T extends Array<FnArg>, F = ContractEventTypeFilte
       }
     : never;
 
-function padIndexed(data: TArg<Uint8Array>): TRet<Uint8Array> {
+function padIndexed(data: Uint8Array): Uint8Array {
   const left = data.length % 32;
-  if (!left) return data as TRet<Uint8Array>;
+  if (!left) return data;
   const padded = new Uint8Array(data.length + 32 - left);
   padded.set(data);
   return padded;
@@ -398,7 +396,7 @@ function padIndexed(data: TArg<Uint8Array>): TRet<Uint8Array> {
 
 // Solidity indexed-event encoding is recursive and in-place: composite values omit ordinary ABI
 // offsets/lengths, while their string/bytes children are padded to 32-byte boundaries.
-function encodeIndexedInPlace(input: FnArg, value: any, nested = false): TRet<Uint8Array> {
+function encodeIndexedInPlace(input: FnArg, value: any, nested = false): Uint8Array {
   let array: RegExpExecArray | null;
   if ((array = ARRAY_RE.exec(input.type))) {
     aarray(value, 'indexed array');
@@ -425,13 +423,13 @@ function encodeIndexedInPlace(input: FnArg, value: any, nested = false): TRet<Ui
     const data = abytes(value, undefined, 'indexed bytes');
     return nested ? padIndexed(data) : data;
   }
-  return mapComponent(input).encode(value as never) as TRet<Uint8Array>;
+  return mapComponent(input).encode(value as never);
 }
 
 // TODO: try to simplify further
 export function events(abi: ParsedABI): Record<string, EventMethodUntyped>;
-export function events<T extends ArrLike<FnArg>>(abi: T): TRet<ContractEventType<Writable<T>>>;
-export function events<T extends ArrLike<FnArg>>(abi: T): TRet<ContractEventType<Writable<T>>> {
+export function events<T extends ArrLike<FnArg>>(abi: T): ContractEventType<Writable<T>>;
+export function events<T extends ArrLike<FnArg>>(abi: T): ContractEventType<Writable<T>> {
   aarray(abi, 'abi');
   let res: Record<string, any> = {};
   for (let elm of abi) {
@@ -596,10 +594,9 @@ export class Decoder {
   private addClearSigEntry(
     chain: string,
     address: string,
-    entry_: TArg<ClearSigRepositoryEntry>,
+    entry: ClearSigRepositoryEntry,
     seen?: Record<string, boolean>
   ) {
-    const entry = entry_ as ClearSigRepositoryEntry;
     if (!entry.fn) return;
     const contract = this.addressKey(address);
     const sh = fnSigHash(entry.fn);
@@ -616,8 +613,8 @@ export class Decoder {
     this.add(add0x(contract), [entry.fn]);
   }
   /** Adds ERC-7730 descriptors to this decoder, hashing ABI selectors through the normal ABI path. */
-  addClearSig(files: TArg<Record<string, ClearSigDef>>, opt: TArg<ClearSigAddOpt> = {}): this {
-    const repo = clearSigRepository(files as Record<string, ClearSigDef>);
+  addClearSig(files: Record<string, ClearSigDef>, opt: ClearSigAddOpt = {}): this {
+    const repo = clearSigRepository(files);
     const local = this.clearSig || (this.clearSig = { contracts: dict(), generic: [] });
     const seen: Record<string, boolean> = dict();
     for (const chain of Object.keys(repo.contracts)) {
@@ -633,8 +630,8 @@ export class Decoder {
     }
     // Deployment-less descriptors can be loaded once and bound later to a concrete tx target.
     local.generic.push(...repo.generic);
-    if ((opt as ClearSigAddOpt).bind) {
-      const bind = (opt as ClearSigAddOpt).bind!;
+    if (opt.bind) {
+      const bind = opt.bind;
       const id = clearSigChain(bind.chainId);
       const address = add0x(this.addressKey(bind.address));
       const byAddr = local.contracts[`${id}`] || (local.contracts[`${id}`] = dict());
@@ -648,14 +645,13 @@ export class Decoder {
     return this;
   }
   /** Resolves factory-backed ERC-7730 descriptors into exact contract bindings. */
-  async resolve(opt: TArg<ClearSigResolveOpt>): Promise<boolean> {
-    const o = opt as ClearSigResolveOpt;
-    const id = clearSigChain(o.chainId);
-    const address = this.addressKey(o.address);
+  async resolve(opt: ClearSigResolveOpt): Promise<boolean> {
+    const id = clearSigChain(opt.chainId);
+    const address = this.addressKey(opt.address);
     const candidates = this.clearSigFactories.filter(
       (i) => !i.deployments.length || i.deployments.some((d) => d.chainId === id)
     );
-    if (!candidates.length || !o.resolveFactory) return false;
+    if (!candidates.length || !opt.resolveFactory) return false;
     // Factory descriptors may be added after an earlier resolve attempt. Cache
     // against the candidate set, not just the target, or a pre-index miss poisons
     // later addClearSig() calls for the same address.
@@ -676,7 +672,7 @@ export class Decoder {
       .join('|');
     const key = `${id}:${address}:${fp}`;
     if (Object.hasOwn(this.clearSigResolved, key)) return this.clearSigResolved[key];
-    const proved = await o.resolveFactory({
+    const proved = await opt.resolveFactory({
       address: add0x(address),
       chainId: id,
       factories: candidates.map((i) => ({
@@ -706,7 +702,7 @@ export class Decoder {
   /** Looks up a chain-scoped ERC-7730 renderer for already-decoded calldata. */
   clearSigEntry(
     contract: string,
-    data: TArg<Uint8Array>,
+    data: Uint8Array,
     chainId?: bigint
   ): ClearSigRepositoryEntry | undefined {
     data = abytes(data, undefined, 'data');

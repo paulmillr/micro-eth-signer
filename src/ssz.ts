@@ -1,6 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import * as P from 'micro-packed';
-import { aarray, astring, isBytes, isObject, type Bytes, type TArg, type TRet } from './utils.ts';
+import { aarray, astring, isBytes, isObject, type Bytes } from './utils.ts';
 /*
 
 Simple serialize (SSZ) is the serialization method used on the Beacon Chain.
@@ -42,7 +42,7 @@ const EMPTY_CHUNK = /* @__PURE__ */ new Uint8Array(BYTES_PER_CHUNK);
  * const isCapella = slot >= ForkSlots.Capella && slot < ForkSlots.Deneb;
  * ```
  */
-export const ForkSlots: TRet<{
+export const ForkSlots: {
   readonly Phase0: number;
   readonly Altair: number;
   readonly Bellatrix: number;
@@ -50,7 +50,7 @@ export const ForkSlots: TRet<{
   readonly Deneb: number;
   readonly Electra: number;
   readonly Fulu: number;
-}> = /* @__PURE__ */ (() =>
+} = /* @__PURE__ */ (() =>
   Object.freeze({
     Phase0: 0, // 2020-12-01
     Altair: 2375680, // 2021-10-27
@@ -76,17 +76,17 @@ export type SSZCoder<T> = P.CoderType<T> & {
   /** Number of 32-byte chunks occupied by the fixed part of the value. */
   chunkCount: number;
   /** Splits the value into 32-byte Merkle chunks. */
-  chunks: (value: T) => Bytes[];
+  chunks: (value: T) => Uint8Array<ArrayBuffer>[];
   /** Computes the SSZ Merkle root of the value. */
-  merkleRoot: (value: T) => Bytes;
+  merkleRoot: (value: T) => Uint8Array<ArrayBuffer>;
   /** Internal compatibility check used by progressive SSZ helpers. */
   _isProgressiveCompat: (other: SSZCoder<any>) => boolean;
 };
 type SSZValue<T extends SSZCoder<any>> = T extends SSZCoder<infer V> ? V : never;
 
 // Utils for hashing
-function chunks(data: TArg<Bytes>): TRet<Bytes[]> {
-  const res = [];
+function chunks(data: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer>[] {
+  const res: Uint8Array<ArrayBuffer>[] = [];
   for (let i = 0; i < Math.ceil(data.length / BYTES_PER_CHUNK); i++) {
     // Full chunks stay zero-copy views into `data`; only the final short chunk is
     // copied before zero-padding.
@@ -98,16 +98,16 @@ function chunks(data: TArg<Bytes>): TRet<Bytes[]> {
       res.push(tmp);
     }
   }
-  return res as TRet<Bytes[]>;
+  return res;
 }
 // SSZ Merkle interior nodes hash two 32-byte child chunks as sha256(left || right).
-const hash = (a: TArg<Uint8Array>, b: TArg<Uint8Array>): TRet<Uint8Array> =>
-  sha256.create().update(a).update(b).digest() as TRet<Uint8Array>;
+const hash = (a: Uint8Array, b: Uint8Array): Uint8Array<ArrayBuffer> =>
+  sha256.create().update(a).update(b).digest();
 // SSZ list-like roots mix the logical length as the right child encoded as a
 // 32-byte little-endian uint256.
-const mixInLength = (root: TArg<Uint8Array>, length: number): TRet<Uint8Array> =>
+const mixInLength = (root: Uint8Array, length: number): Uint8Array<ArrayBuffer> =>
   hash(root, P.U256LE.encode(BigInt(length)));
-const mixInSelector = (root: TArg<Uint8Array>, selector: number): TRet<Uint8Array> => {
+const mixInSelector = (root: Uint8Array, selector: number): Uint8Array<ArrayBuffer> => {
   const chunk = EMPTY_CHUNK.slice();
   chunk[0] = selector;
   return hash(root, chunk);
@@ -117,13 +117,13 @@ const mixInSelector = (root: TArg<Uint8Array>, selector: number): TRet<Uint8Arra
 // `zeroHashes[d]` caches the all-zero Merkle root for a subtree of depth `d`,
 // starting from the zero chunk at depth 0.
 const zeroHashes = /* @__PURE__ */ (() => {
-  const res: Bytes[] = [EMPTY_CHUNK.slice()];
+  const res: Uint8Array<ArrayBuffer>[] = [EMPTY_CHUNK.slice()];
   for (let i = 0; i < 64; i++) res.push(hash(res[i], res[i]));
   return res;
 })();
 
-const merkleize = (chunks: TArg<Uint8Array[]>, limit?: number): TRet<Uint8Array> => {
-  let cs = chunks as Uint8Array[];
+const merkleize = (chunks: Uint8Array<ArrayBuffer>[], limit?: number): Uint8Array<ArrayBuffer> => {
+  let cs = chunks;
   let chunksLen = cs.length;
   if (limit !== undefined) {
     if (limit < cs.length) {
@@ -134,23 +134,26 @@ const merkleize = (chunks: TArg<Uint8Array[]>, limit?: number): TRet<Uint8Array>
     chunksLen = limit;
   }
   // `limit` widens the virtual zero-padded tree; empty inputs should still resolve to the cached zero root for that depth.
-  if (chunksLen === 0) return zeroHashes[0] as TRet<Uint8Array>;
+  if (chunksLen === 0) return zeroHashes[0];
   // log2(next power of two), we cannot use binary ops since it can be bigger than 2**32.
   const depth = Math.ceil(Math.log2(chunksLen));
-  if (cs.length == 0) return zeroHashes[depth] as TRet<Uint8Array>;
+  if (cs.length == 0) return zeroHashes[depth];
   for (let l = 0; l < depth; l++) {
-    const level = [];
+    const level: Uint8Array<ArrayBuffer>[] = [];
     for (let i = 0; i < cs.length; i += 2)
       level.push(hash(cs[i], i + 1 < cs.length ? cs[i + 1] : zeroHashes[l]));
     cs = level;
   }
-  return cs[0] as TRet<Uint8Array>;
+  return cs[0];
 };
 
-const merkleizeProgressive = (chunks: TArg<Uint8Array[]>, numLeaves = 1): TRet<Uint8Array> => {
-  const cs = chunks as Uint8Array[];
+const merkleizeProgressive = (
+  chunks: Uint8Array<ArrayBuffer>[],
+  numLeaves = 1
+): Uint8Array<ArrayBuffer> => {
+  const cs = chunks;
   // simple-serialize.md: progressive merkleization returns Bytes32() for empty input, not `merkleize([])`.
-  if (cs.length === 0) return EMPTY_CHUNK.slice() as TRet<Uint8Array>;
+  if (cs.length === 0) return EMPTY_CHUNK.slice();
   return hash(
     merkleize(cs.slice(0, numLeaves), numLeaves),
     merkleizeProgressive(cs.slice(numLeaves), numLeaves * 4)
@@ -210,9 +213,9 @@ const freezeRegistry = <T extends Record<string, any>>(registry: T): T => {
 // SSZ simple-serialize Compatible Merkleization defines a closed substitution relation
 // with an "all other types are incompatible" fallback; matching roots for sample values
 // are not enough to accept `profile(..., replaceType)`.
-const isProgressiveCompat = <T>(a: TArg<SSZCoder<T>>, b: TArg<SSZCoder<any>>): boolean => {
-  const ca = a as SSZCoder<T>;
-  const cb = b as SSZCoder<any>;
+const isProgressiveCompat = <T>(a: SSZCoder<T>, b: SSZCoder<any>): boolean => {
+  const ca = a;
+  const cb = b;
   if (ca === cb) return true; // fast path
   const _a = ca as any;
   const _b = cb as any;
@@ -336,7 +339,7 @@ const getFlat = (coder: any): Flat<any> =>
 const flatMethods = <T>(coder: P.CoderType<T>, flat: Flat<T>) => ({
   // Freeze the same implementation object captured by public encode/decode.
   _flat: Object.freeze(flat),
-  encode: (value: T): Bytes => {
+  encode: (value: T): Uint8Array<ArrayBuffer> => {
     const size = flat.fixedSize !== undefined ? flat.fixedSize : flat.size(value);
     const b = new Uint8Array(size);
     const end = flat.write(b, new DataView(b.buffer), 0, value);
@@ -661,7 +664,7 @@ const containerFlat = (names: string[], flats: Flat<any>[], title = 'container')
 };
 
 // Basic SSZ objects hash as a single 32-byte chunk with their serialized bytes right-padded by zeros.
-const basic = <T>(type: string, inner: P.CoderType<T>, def: T, flat: Flat<T>): TRet<SSZCoder<T>> =>
+const basic = <T>(type: string, inner: P.CoderType<T>, def: T, flat: Flat<T>): SSZCoder<T> =>
   freezeSSZ({
     ...inner,
     ...flatMethods(inner, flat),
@@ -669,18 +672,18 @@ const basic = <T>(type: string, inner: P.CoderType<T>, def: T, flat: Flat<T>): T
     chunkCount: 1,
     composite: false,
     info: { type },
-    _isProgressiveCompat(other: TArg<SSZCoder<any>>) {
+    _isProgressiveCompat(other: SSZCoder<any>) {
       return isProgressiveCompat(this, other);
     },
-    chunks(value: TArg<T>) {
+    chunks(value: T) {
       return [this.merkleRoot(value)];
     },
-    merkleRoot: (value: TArg<T>) => {
+    merkleRoot: (value: T) => {
       const res = new Uint8Array(32);
-      flat.write(res, new DataView(res.buffer), 0, value as T);
+      flat.write(res, new DataView(res.buffer), 0, value);
       return res;
     },
-  } as any) as TRet<SSZCoder<T>>;
+  } as any);
 
 // Keep <=32-bit SSZ uints on the ergonomic JS number surface while preserving bigint for wider widths.
 const int = (len: number, small = true): P.CoderType<number | bigint> =>
@@ -701,57 +704,57 @@ const int = (len: number, small = true): P.CoderType<number | bigint> =>
 
 type SSZInt = SSZCoder<number | bigint>;
 /** SSZ coder for 8-bit unsigned integers. */
-export const uint8: TRet<SSZInt> = /* @__PURE__ */ basic(
+export const uint8: SSZInt = /* @__PURE__ */ basic(
   'uint8',
   /* @__PURE__ */ int(1),
   0,
   /* @__PURE__ */ uintFlat(1)
 );
 /** SSZ coder for 16-bit unsigned integers. */
-export const uint16: TRet<SSZInt> = /* @__PURE__ */ basic(
+export const uint16: SSZInt = /* @__PURE__ */ basic(
   'uint16',
   /* @__PURE__ */ int(2),
   0,
   /* @__PURE__ */ uintFlat(2)
 );
 /** SSZ coder for 32-bit unsigned integers. */
-export const uint32: TRet<SSZInt> = /* @__PURE__ */ basic(
+export const uint32: SSZInt = /* @__PURE__ */ basic(
   'uint32',
   /* @__PURE__ */ int(4),
   0,
   /* @__PURE__ */ uintFlat(4)
 );
 /** SSZ coder for 64-bit unsigned integers. */
-export const uint64: TRet<SSZInt> = /* @__PURE__ */ basic(
+export const uint64: SSZInt = /* @__PURE__ */ basic(
   'uint64',
   /* @__PURE__ */ int(8, false),
   _0n,
   /* @__PURE__ */ uintFlat(8)
 );
 /** SSZ coder for 128-bit unsigned integers. */
-export const uint128: TRet<SSZInt> = /* @__PURE__ */ basic(
+export const uint128: SSZInt = /* @__PURE__ */ basic(
   'uint128',
   /* @__PURE__ */ int(16, false),
   _0n,
   /* @__PURE__ */ uintFlat(16)
 );
 /** SSZ coder for 256-bit unsigned integers. */
-export const uint256: TRet<SSZInt> = /* @__PURE__ */ basic(
+export const uint256: SSZInt = /* @__PURE__ */ basic(
   'uint256',
   /* @__PURE__ */ int(32, false),
   _0n,
   /* @__PURE__ */ uintFlat(32)
 );
 /** SSZ coder for booleans. */
-export const boolean: TRet<SSZCoder<boolean>> = /* @__PURE__ */ basic(
+export const boolean: SSZCoder<boolean> = /* @__PURE__ */ basic(
   'boolean',
   P.bool,
   false,
   booleanFlat
 );
 
-const array = <T>(len: P.Length, inner: TArg<SSZCoder<T>>): P.CoderType<T[]> => {
-  const item = inner as SSZCoder<T>;
+const array = <T>(len: P.Length, inner: SSZCoder<T>): P.CoderType<T[]> => {
+  const item = inner;
   checkSSZ(item, 'inner');
   let arr = P.array(len, item);
   // variable size arrays
@@ -806,8 +809,8 @@ type VectorType<T> = SSZCoder<T[]> & { info: { type: 'vector'; N: number; inner:
  * vector(2, uint8).encode([1, 2]);
  * ```
  */
-export const vector = <T>(len: number, inner: TArg<SSZCoder<T>>): TRet<VectorType<T>> => {
-  const item = inner as SSZCoder<T>;
+export const vector = <T>(len: number, inner: SSZCoder<T>): VectorType<T> => {
+  const item = inner;
   if (!Number.isSafeInteger(len) || len <= 0)
     throw new Error(`SSZ/vector: wrong length=${len} (should be positive integer)`);
   const coder = array(len, item);
@@ -815,7 +818,7 @@ export const vector = <T>(len: number, inner: TArg<SSZCoder<T>>): TRet<VectorTyp
     ...coder,
     ...flatMethods(coder, arrayFlat('vector', getFlat(item), len, undefined)),
     info: { type: 'vector', N: len, inner: item },
-    _isProgressiveCompat(other: TArg<SSZCoder<any>>) {
+    _isProgressiveCompat(other: SSZCoder<any>) {
       return isProgressiveCompat(this, other);
     },
     // Mutable inner defaults need per-slot copies; `fill(inner.default)` aliases one shared value across the vector.
@@ -826,17 +829,16 @@ export const vector = <T>(len: number, inner: TArg<SSZCoder<T>>): TRet<VectorTyp
     },
     composite: true,
     chunkCount: item.composite ? Math.ceil((len * item.size!) / 32) : len,
-    chunks(value: TArg<T[]>) {
-      const values = value as T[];
-      if (!Array.isArray(values) || values.length !== len)
-        throw new Error(`SSZ/vector: wrong value length=${values?.length} expected=${len}`);
-      if (!item.composite) return chunks(this.encode(values));
-      return values.map((i) => item.merkleRoot(i));
+    chunks(value: T[]) {
+      if (!Array.isArray(value) || value.length !== len)
+        throw new Error(`SSZ/vector: wrong value length=${value?.length} expected=${len}`);
+      if (!item.composite) return chunks(this.encode(value));
+      return value.map((i) => item.merkleRoot(i));
     },
-    merkleRoot(value: TArg<T[]>) {
+    merkleRoot(value: T[]) {
       return merkleize(this.chunks(value));
     },
-  } as any) as TRet<VectorType<T>>;
+  } as any);
 };
 type ListType<T> = SSZCoder<T[]> & { info: { type: 'list'; N: number; inner: SSZCoder<T> } };
 /**
@@ -852,8 +854,8 @@ type ListType<T> = SSZCoder<T[]> & { info: { type: 'list'; N: number; inner: SSZ
  * list(2, uint8).encode([1]);
  * ```
  */
-export const list = <T>(maxLen: number, inner: TArg<SSZCoder<T>>): TRet<ListType<T>> => {
-  const item = inner as SSZCoder<T>;
+export const list = <T>(maxLen: number, inner: SSZCoder<T>): ListType<T> => {
+  const item = inner;
   if (!Number.isSafeInteger(maxLen) || maxLen < 0)
     throw new Error(`SSZ/list: wrong max length=${maxLen} (should be non-negative integer)`);
   checkSSZ(item, 'inner');
@@ -866,7 +868,7 @@ export const list = <T>(maxLen: number, inner: TArg<SSZCoder<T>>): TRet<ListType
     ...coder,
     ...flatMethods(coder, arrayFlat('list', getFlat(item), undefined, maxLen)),
     info: { type: 'list', N: maxLen, inner: item },
-    _isProgressiveCompat(other: TArg<SSZCoder<any>>) {
+    _isProgressiveCompat(other: SSZCoder<any>) {
       return isProgressiveCompat(this, other);
     },
     composite: true,
@@ -875,14 +877,14 @@ export const list = <T>(maxLen: number, inner: TArg<SSZCoder<T>>): TRet<ListType
     get default() {
       return [];
     },
-    chunks(value: TArg<T[]>) {
-      if (item.composite) return (value as T[]).map((i) => item.merkleRoot(i));
-      return chunks(this.encode(value as T[]));
+    chunks(value: T[]) {
+      if (item.composite) return value.map((i) => item.merkleRoot(i));
+      return chunks(this.encode(value));
     },
-    merkleRoot(value: TArg<T[]>) {
+    merkleRoot(value: T[]) {
       return mixInLength(merkleize(this.chunks(value), this.chunkCount), value.length);
     },
-  } as any) as TRet<ListType<T>>;
+  } as any);
 };
 
 type ProgressiveListType<T> = SSZCoder<T[]> & {
@@ -900,8 +902,8 @@ type ProgressiveListType<T> = SSZCoder<T[]> & {
  * progressiveList(uint8).encode([1, 2]);
  * ```
  */
-export const progressiveList = <T>(inner: TArg<SSZCoder<T>>): TRet<ProgressiveListType<T>> => {
-  const item = inner as SSZCoder<T>;
+export const progressiveList = <T>(inner: SSZCoder<T>): ProgressiveListType<T> => {
+  const item = inner;
   checkSSZ(item, 'inner');
   const coder = P.validate(array(null, item), (value) => {
     if (!Array.isArray(value)) throw new Error(`SSZ/progressiveList: wrong value=${value}`);
@@ -911,7 +913,7 @@ export const progressiveList = <T>(inner: TArg<SSZCoder<T>>): TRet<ProgressiveLi
     ...coder,
     ...flatMethods(coder, arrayFlat('progressiveList', getFlat(item), undefined, undefined)),
     info: { type: 'progressiveList', inner: item },
-    _isProgressiveCompat(other: TArg<SSZCoder<any>>) {
+    _isProgressiveCompat(other: SSZCoder<any>) {
       return isProgressiveCompat(this, other);
     },
     composite: true,
@@ -919,14 +921,14 @@ export const progressiveList = <T>(inner: TArg<SSZCoder<T>>): TRet<ProgressiveLi
     get default() {
       return [];
     },
-    chunks(value: TArg<T[]>) {
-      if (item.composite) return (value as T[]).map((i) => item.merkleRoot(i));
-      return chunks(this.encode(value as T[]));
+    chunks(value: T[]) {
+      if (item.composite) return value.map((i) => item.merkleRoot(i));
+      return chunks(this.encode(value));
     },
-    merkleRoot(value: TArg<T[]>) {
+    merkleRoot(value: T[]) {
       return mixInLength(merkleizeProgressive(this.chunks(value)), value.length);
     },
-  } as any) as TRet<ProgressiveListType<T>>;
+  } as any);
 };
 
 // Dynamic SSZ fields occupy a uint32 offset slot in the fixed section; fixed-size fields stay inline.
@@ -977,7 +979,7 @@ type ContainerCoder<T extends Record<string, SSZCoder<any>>> = SSZCoder<{
  */
 export const container = <T extends Record<string, SSZCoder<any>>>(
   fields: T
-): TRet<ContainerCoder<T>> => {
+): ContainerCoder<T> => {
   if (!isObject(fields)) throw new TypeError(`"fields" expected object, got type=${typeof fields}`);
   const fs = { ...fields } as T;
   if (!Object.keys(fs).length) throw new Error('SSZ/container: no fields');
@@ -1004,7 +1006,7 @@ export const container = <T extends Record<string, SSZCoder<any>>>(
       ) as Flat<any>
     ),
     info: { type: 'container', fields: fs },
-    _isProgressiveCompat(other: TArg<SSZCoder<any>>) {
+    _isProgressiveCompat(other: SSZCoder<any>) {
       return isProgressiveCompat(this, other);
     },
     size: offsetFields.length ? undefined : fixedCoder.size, // structure is fixed size if all fields is fixed size
@@ -1016,37 +1018,38 @@ export const container = <T extends Record<string, SSZCoder<any>>>(
     },
     composite: true,
     chunkCount: Object.keys(fs).length,
-    chunks(value: TArg<P.UnwrapCoder<ContainerCoder<T>>>) {
+    chunks(value: P.UnwrapCoder<ContainerCoder<T>>) {
       if (!isObject(value))
         throw new TypeError(`"value" expected object, got type=${typeof value}`);
-      const val = value as P.UnwrapCoder<ContainerCoder<T>>;
-      return Object.entries(fs).map(([k, v]) => v.merkleRoot(val[k]));
+      return Object.entries(fs).map(([k, v]) => v.merkleRoot(value[k]));
     },
-    merkleRoot(value: TArg<P.UnwrapCoder<ContainerCoder<T>>>) {
-      return merkleize(this.chunks(value as any));
+    merkleRoot(value: P.UnwrapCoder<ContainerCoder<T>>) {
+      return merkleize(this.chunks(value));
     },
-  } as any) as TRet<ContainerCoder<T>>;
+  } as any);
 };
 
 // Like 'P.bits', but different direction
-const bitsCoder = (len: number): TRet<P.Coder<Bytes, boolean[]>> =>
-  ({
-    encode: (data: TArg<Uint8Array>): boolean[] => {
-      const res: boolean[] = [];
-      for (const byte of data as Uint8Array)
-        for (let i = 0; i < 8; i++) res.push(!!(byte & (1 << i)));
-      for (let i = len; i < res.length; i++) {
-        if (res[i]) throw new Error('SSZ/bitsCoder/encode: non-zero padding');
-      }
-      return res.slice(0, len);
-    },
-    decode: (data: boolean[]): TRet<Uint8Array> => {
-      // Caller must already clip to exactly `len` bits; otherwise extra booleans spill into the serialized padding bits.
-      const res = new Uint8Array(Math.ceil(len / 8));
-      for (let i = 0; i < data.length; i++) if (data[i]) res[Math.floor(i / 8)] |= 1 << (i % 8);
-      return res as TRet<Uint8Array>;
-    },
-  }) as TRet<P.Coder<Bytes, boolean[]>>;
+interface BitsCoder extends P.Coder<Bytes, boolean[]> {
+  encode: (data: Uint8Array) => boolean[];
+  decode: (data: boolean[]) => Uint8Array<ArrayBuffer>;
+}
+const bitsCoder = (len: number): BitsCoder => ({
+  encode: (data: Uint8Array): boolean[] => {
+    const res: boolean[] = [];
+    for (const byte of data) for (let i = 0; i < 8; i++) res.push(!!(byte & (1 << i)));
+    for (let i = len; i < res.length; i++) {
+      if (res[i]) throw new Error('SSZ/bitsCoder/encode: non-zero padding');
+    }
+    return res.slice(0, len);
+  },
+  decode: (data: boolean[]): Uint8Array<ArrayBuffer> => {
+    // Caller must already clip to exactly `len` bits; otherwise extra booleans spill into the serialized padding bits.
+    const res = new Uint8Array(Math.ceil(len / 8));
+    for (let i = 0; i < data.length; i++) if (data[i]) res[Math.floor(i / 8)] |= 1 << (i % 8);
+    return res;
+  },
+});
 type BitVectorType = SSZCoder<boolean[]> & { info: { type: 'bitVector'; N: number } };
 /**
  * Creates an SSZ bitvector coder.
@@ -1059,7 +1062,7 @@ type BitVectorType = SSZCoder<boolean[]> & { info: { type: 'bitVector'; N: numbe
  * bitvector(4).encode([true, false, true, false]);
  * ```
  */
-export const bitvector = (len: number): TRet<BitVectorType> => {
+export const bitvector = (len: number): BitVectorType => {
   if (!Number.isSafeInteger(len) || len <= 0)
     throw new Error(`SSZ/bitVector: wrong length=${len} (should be positive integer)`);
   const bytesLen = Math.ceil(len / 8);
@@ -1073,7 +1076,7 @@ export const bitvector = (len: number): TRet<BitVectorType> => {
     ...coder,
     ...flatMethods(coder, bitvectorFlat(len)),
     info: { type: 'bitVector', N: len },
-    _isProgressiveCompat(other: TArg<SSZCoder<any>>) {
+    _isProgressiveCompat(other: SSZCoder<any>) {
       return isProgressiveCompat(this, other);
     },
     // Bitvector defaults are public values too; reusing one mutable array lets caller edits leak into later defaults.
@@ -1082,13 +1085,13 @@ export const bitvector = (len: number): TRet<BitVectorType> => {
     },
     composite: true,
     chunkCount: Math.ceil(len / 256),
-    chunks(value: TArg<boolean[]>) {
-      return chunks(this.encode(value as boolean[]));
+    chunks(value: boolean[]) {
+      return chunks(this.encode(value));
     },
     merkleRoot(value: boolean[]) {
       return merkleize(this.chunks(value), this.chunkCount);
     },
-  } as any) as TRet<BitVectorType>;
+  } as any);
 };
 type BitListType = SSZCoder<boolean[]> & { info: { type: 'bitList'; N: number } };
 /**
@@ -1102,7 +1105,7 @@ type BitListType = SSZCoder<boolean[]> & { info: { type: 'bitList'; N: number } 
  * bitlist(4).encode([true, false, true]);
  * ```
  */
-export const bitlist = (maxLen: number): TRet<BitListType> => {
+export const bitlist = (maxLen: number): BitListType => {
   if (!Number.isSafeInteger(maxLen) || maxLen <= 0)
     throw new Error(`SSZ/bitList: wrong max length=${maxLen} (should be positive integer)`);
   const chunkCount = Math.ceil(maxLen / 256);
@@ -1130,7 +1133,7 @@ export const bitlist = (maxLen: number): TRet<BitListType> => {
     ...coder,
     ...flatMethods(coder, bitlistFlat('bitList', maxLen)),
     info: { type: 'bitList', N: maxLen },
-    _isProgressiveCompat(other: TArg<SSZCoder<any>>) {
+    _isProgressiveCompat(other: SSZCoder<any>) {
       return isProgressiveCompat(this, other);
     },
     size: undefined,
@@ -1140,7 +1143,7 @@ export const bitlist = (maxLen: number): TRet<BitListType> => {
     },
     chunkCount,
     composite: true,
-    chunks(value: TArg<boolean[]>) {
+    chunks(value: boolean[]) {
       const data = value.length ? bitvector(value.length).encode(value) : EMPTY_CHUNK.slice();
       return chunks(data);
     },
@@ -1148,7 +1151,7 @@ export const bitlist = (maxLen: number): TRet<BitListType> => {
       const root = value.length ? merkleize(this.chunks(value), this.chunkCount) : emptyRoot;
       return mixInLength(root, value.length);
     },
-  } as any) as TRet<BitListType>;
+  } as any);
 };
 
 type ProgressiveBitListType = SSZCoder<boolean[]> & { info: { type: 'progressiveBitList' } };
@@ -1162,7 +1165,7 @@ type ProgressiveBitListType = SSZCoder<boolean[]> & { info: { type: 'progressive
  * progressiveBitlist().encode([true, false]);
  * ```
  */
-export const progressiveBitlist = (): TRet<ProgressiveBitListType> => {
+export const progressiveBitlist = (): ProgressiveBitListType => {
   let coder: P.CoderType<boolean[]> = P.wrap({
     encodeStream: (w, value) => {
       w.bytes(bitsCoder(value.length + 1).decode([...value, true]));
@@ -1186,7 +1189,7 @@ export const progressiveBitlist = (): TRet<ProgressiveBitListType> => {
     ...coder,
     ...flatMethods(coder, bitlistFlat('progressiveBitList', Infinity)),
     info: { type: 'progressiveBitList' },
-    _isProgressiveCompat(other: TArg<SSZCoder<any>>) {
+    _isProgressiveCompat(other: SSZCoder<any>) {
       return isProgressiveCompat(this, other);
     },
     size: undefined,
@@ -1195,14 +1198,14 @@ export const progressiveBitlist = (): TRet<ProgressiveBitListType> => {
     },
     chunkCount: NaN,
     composite: true,
-    chunks(value: TArg<boolean[]>) {
+    chunks(value: boolean[]) {
       if (!value.length) return [];
       return chunks(bitsCoder(value.length).decode(value));
     },
-    merkleRoot(value: TArg<boolean[]>) {
+    merkleRoot(value: boolean[]) {
       return mixInLength(merkleizeProgressive(this.chunks(value)), value.length);
     },
-  } as any) as TRet<ProgressiveBitListType>;
+  } as any);
 };
 
 /**
@@ -1219,9 +1222,9 @@ export const progressiveBitlist = (): TRet<ProgressiveBitListType> => {
  * ```
  */
 export const union = (
-  ...types: TArg<(SSZCoder<any> | null)[]>
-): TRet<SSZCoder<{ selector: number; value: any }>> => {
-  const ts = types as (SSZCoder<any> | null)[];
+  ...types: (SSZCoder<any> | null)[]
+): SSZCoder<{ selector: number; value: any }> => {
+  const ts = types;
   if (ts.length < 1 || ts.length >= 128) throw Error('SSZ/union: should have [1...128) types');
   if (ts[0] === null && ts.length < 2)
     throw new Error('SSZ/union: should have at least 2 types if first is null');
@@ -1300,7 +1303,7 @@ export const union = (
     get default() {
       return { selector: 0, value: ts[0] === null ? null : ts[0].default };
     },
-    _isProgressiveCompat(other: TArg<SSZCoder<any>>) {
+    _isProgressiveCompat(other: SSZCoder<any>) {
       return isProgressiveCompat(this, other);
     },
     composite: true,
@@ -1315,7 +1318,7 @@ export const union = (
       return mixInSelector(ts[selector]!.merkleRoot(value), selector);
     },
   };
-  return freezeSSZ(res as any) as TRet<SSZCoder<{ selector: number; value: any }>>;
+  return freezeSSZ(res);
 };
 
 type CompatibleUnionType<T extends Record<number, SSZCoder<any>>> = SSZCoder<{
@@ -1337,7 +1340,7 @@ type CompatibleUnionType<T extends Record<number, SSZCoder<any>>> = SSZCoder<{
  */
 export const compatibleUnion = <T extends Record<number, SSZCoder<any>>>(
   types: T
-): TRet<CompatibleUnionType<T>> => {
+): CompatibleUnionType<T> => {
   const ts = { ...types } as T;
   if (!isObject(types) || !Object.keys(ts).length) throw new Error('SSZ/compatibleUnion: no types');
   const entries = Object.entries(ts) as [string, SSZCoder<any>][];
@@ -1396,7 +1399,7 @@ export const compatibleUnion = <T extends Record<number, SSZCoder<any>>>(
     get default() {
       throw new Error('SSZ/compatibleUnion: no default');
     },
-    _isProgressiveCompat(other: TArg<SSZCoder<any>>) {
+    _isProgressiveCompat(other: SSZCoder<any>) {
       return isProgressiveCompat(this, other);
     },
     composite: true,
@@ -1407,7 +1410,7 @@ export const compatibleUnion = <T extends Record<number, SSZCoder<any>>>(
       return mixInSelector(ts[selector]!.merkleRoot(data), selector);
     },
   };
-  return freezeSSZ(res as any) as TRet<CompatibleUnionType<T>>;
+  return freezeSSZ(res);
 };
 type ByteListType = SSZCoder<Bytes> & {
   info: { type: 'list'; N: number; inner: typeof byte };
@@ -1423,7 +1426,7 @@ type ByteListType = SSZCoder<Bytes> & {
  * bytelist(4).encode(new Uint8Array([1, 2]));
  * ```
  */
-export const bytelist = (maxLen: number): TRet<ByteListType> => {
+export const bytelist = (maxLen: number): ByteListType => {
   // maxLen is structural SSZ metadata; non-integer or negative bounds make chunkCount and Merkle limits incoherent.
   if (!Number.isSafeInteger(maxLen) || maxLen < 0)
     throw new Error(`SSZ/bytelist: wrong length=${maxLen} (should be non-negative integer)`);
@@ -1436,7 +1439,7 @@ export const bytelist = (maxLen: number): TRet<ByteListType> => {
     ...coder,
     ...flatMethods(coder, bytesFlat('bytelist', maxLen, false)),
     info: { type: 'list', N: maxLen, inner: byte },
-    _isProgressiveCompat(other: TArg<SSZCoder<any>>) {
+    _isProgressiveCompat(other: SSZCoder<any>) {
       return isProgressiveCompat(this, other);
     },
     get default() {
@@ -1444,13 +1447,13 @@ export const bytelist = (maxLen: number): TRet<ByteListType> => {
     },
     composite: true,
     chunkCount: Math.ceil(maxLen / 32),
-    chunks(value: TArg<Bytes>) {
-      return chunks(this.encode(value as Bytes));
+    chunks(value: Bytes) {
+      return chunks(this.encode(value));
     },
-    merkleRoot(value: TArg<Bytes>) {
+    merkleRoot(value: Bytes) {
       return mixInLength(merkleize(this.chunks(value), this.chunkCount), value.length);
     },
-  } as any) as TRet<ByteListType>;
+  } as any);
 };
 type ByteVectorType = SSZCoder<Bytes> & {
   info: { type: 'vector'; N: number; inner: typeof byte };
@@ -1466,7 +1469,7 @@ type ByteVectorType = SSZCoder<Bytes> & {
  * bytevector(2).encode(new Uint8Array([1, 2]));
  * ```
  */
-export const bytevector = (len: number): TRet<ByteVectorType> => {
+export const bytevector = (len: number): ByteVectorType => {
   if (!Number.isSafeInteger(len) || len <= 0)
     throw new Error(`SSZ/vector: wrong length=${len} (should be positive integer)`);
   const coder = P.bytes(len);
@@ -1474,7 +1477,7 @@ export const bytevector = (len: number): TRet<ByteVectorType> => {
     ...coder,
     ...flatMethods(coder, bytesFlat('bytevector', len, true)),
     info: { type: 'vector', N: len, inner: byte },
-    _isProgressiveCompat(other: TArg<SSZCoder<any>>) {
+    _isProgressiveCompat(other: SSZCoder<any>) {
       return isProgressiveCompat(this, other);
     },
     // Bytevector defaults are public values too; reusing one mutable Uint8Array lets caller edits leak into later defaults.
@@ -1483,13 +1486,13 @@ export const bytevector = (len: number): TRet<ByteVectorType> => {
     },
     composite: true,
     chunkCount: Math.ceil(len / 32),
-    chunks(value: TArg<Bytes>) {
-      return chunks(this.encode(value as Bytes));
+    chunks(value: Bytes) {
+      return chunks(this.encode(value));
     },
-    merkleRoot(value: TArg<Bytes>) {
+    merkleRoot(value: Bytes) {
       return merkleize(this.chunks(value));
     },
-  } as any) as TRet<ByteVectorType>;
+  } as any);
 };
 
 type ProgressiveContainerCoder<T extends Record<string, SSZCoder<any>>> = SSZCoder<{
@@ -1512,7 +1515,7 @@ type ProgressiveContainerCoder<T extends Record<string, SSZCoder<any>>> = SSZCod
 export const progressiveContainer = <T extends Record<string, SSZCoder<any>>>(
   activeFields: (boolean | number)[],
   fields: T
-): TRet<ProgressiveContainerCoder<T>> => {
+): ProgressiveContainerCoder<T> => {
   if (!isObject(fields)) throw new TypeError(`"fields" expected object, got type=${typeof fields}`);
   const fs = { ...fields } as T;
   const fieldsLen = Object.keys(fs).length;
@@ -1534,7 +1537,7 @@ export const progressiveContainer = <T extends Record<string, SSZCoder<any>>>(
   return freezeSSZ({
     ...coder,
     info: { type: 'progressiveContainer', activeFields: active, fields: fs },
-    _isProgressiveCompat(other: TArg<SSZCoder<any>>) {
+    _isProgressiveCompat(other: SSZCoder<any>) {
       return isProgressiveCompat(this, other);
     },
     // Object spread materializes the wrapped container getter once; keep progressive defaults fresh too.
@@ -1542,10 +1545,10 @@ export const progressiveContainer = <T extends Record<string, SSZCoder<any>>>(
       return coder.default;
     },
     chunkCount: active.length,
-    chunks(value: TArg<P.UnwrapCoder<ProgressiveContainerCoder<T>>>) {
+    chunks(value: P.UnwrapCoder<ProgressiveContainerCoder<T>>) {
       if (!isObject(value))
         throw new TypeError(`"value" expected object, got type=${typeof value}`);
-      const res: Bytes[] = [];
+      const res: Uint8Array<ArrayBuffer>[] = [];
       let field = 0;
       const entries = Object.entries(fs);
       for (const enabled of active) {
@@ -1555,16 +1558,16 @@ export const progressiveContainer = <T extends Record<string, SSZCoder<any>>>(
         }
         const [k, v] = entries[field++];
         // Progressive active-field positions are part of the Merkle input, so inactive slots stay as zero chunks.
-        res.push(v.merkleRoot((value as P.UnwrapCoder<ProgressiveContainerCoder<T>>)[k]));
+        res.push(v.merkleRoot(value[k]));
       }
       return res;
     },
-    merkleRoot(value: TArg<P.UnwrapCoder<ProgressiveContainerCoder<T>>>) {
+    merkleRoot(value: P.UnwrapCoder<ProgressiveContainerCoder<T>>) {
       const activeChunk = EMPTY_CHUNK.slice();
       activeChunk.set(bitsCoder(active.length).decode(active as boolean[]));
-      return hash(merkleizeProgressive(this.chunks(value as any)), activeChunk);
+      return hash(merkleizeProgressive(this.chunks(value)), activeChunk);
     },
-  } as any) as TRet<ProgressiveContainerCoder<T>>;
+  } as any);
 };
 
 type ProfileCoder<
@@ -1620,12 +1623,12 @@ export const profile = <
   OptK extends keyof T & string,
   ReqK extends keyof T & string,
 >(
-  c: TArg<ProgressiveContainerCoder<T>>,
+  c: ProgressiveContainerCoder<T>,
   optFields: OptK[],
   requiredFields: ReqK[] = [],
   replaceType: Record<string, any> = {}
-): TRet<ProfileCoder<T, OptK, ReqK>> => {
-  const base = c as ProgressiveContainerCoder<T>;
+): ProfileCoder<T, OptK, ReqK> => {
+  const base = c;
   checkSSZ(base, 'c');
   if (base.info.type !== 'progressiveContainer')
     throw new Error('profile: expected progressiveContainer');
@@ -1764,7 +1767,7 @@ export const profile = <
   }
   const profileChunks = (value: Record<string, any>) => {
     if (!isObject(value)) throw new TypeError(`"value" expected object, got type=${typeof value}`);
-    const leaves: Bytes[] = [];
+    const leaves: Uint8Array<ArrayBuffer>[] = [];
     const active: boolean[] = [];
     const entries = Object.keys(base.info.fields);
     let field = 0;
@@ -1794,23 +1797,23 @@ export const profile = <
         [K in ReqK]: P.UnwrapCoder<T[K]>;
       } & { [K in OptK]?: P.UnwrapCoder<T[K]> };
     },
-    _isProgressiveCompat(other: TArg<SSZCoder<any>>) {
+    _isProgressiveCompat(other: SSZCoder<any>) {
       return isProgressiveCompat(this, other);
     },
     composite: true,
     chunkCount: profileRoot ? coder.chunkCount : base.info.activeFields.length,
-    chunks(value: TArg<P.UnwrapCoder<ProfileCoder<T, OptK, ReqK>>>) {
+    chunks(value: P.UnwrapCoder<ProfileCoder<T, OptK, ReqK>>) {
       // Current consensus profiles are ordinary SSZ containers; only old optional-profile shapes use active-field roots.
-      return profileRoot ? coder.chunks(value as any) : profileChunks(value as any).leaves;
+      return profileRoot ? coder.chunks(value) : profileChunks(value).leaves;
     },
-    merkleRoot(value: TArg<P.UnwrapCoder<ProfileCoder<T, OptK, ReqK>>>) {
-      if (profileRoot) return coder.merkleRoot(value as any);
-      const { leaves, active } = profileChunks(value as any);
+    merkleRoot(value: P.UnwrapCoder<ProfileCoder<T, OptK, ReqK>>) {
+      if (profileRoot) return coder.merkleRoot(value);
+      const { leaves, active } = profileChunks(value);
       const activeChunk = EMPTY_CHUNK.slice();
       activeChunk.set(bitsCoder(active.length).decode(active));
       return hash(merkleizeProgressive(leaves), activeChunk);
     },
-  } as any) as TRet<ProfileCoder<T, OptK, ReqK>>;
+  } as any);
 };
 
 // Aliases
@@ -1894,27 +1897,27 @@ const BlobIndex = uint64;
 const ColumnIndex = uint64;
 const RowIndex = uint64;
 const Gwei = uint64;
-const Root: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(32);
-const Hash32: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(32);
-const Bytes32: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(32);
-const Version: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(4);
-const DomainType: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(4);
-const ForkDigest: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(4);
-const Domain: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(32);
-const BLSPubkey: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(48);
-const KZGCommitment: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(48);
-const KZGProof: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(48);
-const BLSSignature: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(96);
+const Root: ByteVectorType = /* @__PURE__ */ bytevector(32);
+const Hash32: ByteVectorType = /* @__PURE__ */ bytevector(32);
+const Bytes32: ByteVectorType = /* @__PURE__ */ bytevector(32);
+const Version: ByteVectorType = /* @__PURE__ */ bytevector(4);
+const DomainType: ByteVectorType = /* @__PURE__ */ bytevector(4);
+const ForkDigest: ByteVectorType = /* @__PURE__ */ bytevector(4);
+const Domain: ByteVectorType = /* @__PURE__ */ bytevector(32);
+const BLSPubkey: ByteVectorType = /* @__PURE__ */ bytevector(48);
+const KZGCommitment: ByteVectorType = /* @__PURE__ */ bytevector(48);
+const KZGProof: ByteVectorType = /* @__PURE__ */ bytevector(48);
+const BLSSignature: ByteVectorType = /* @__PURE__ */ bytevector(96);
 const Ether = uint64;
 const ParticipationFlags = uint8;
-const ExecutionAddress: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(20);
-const PayloadId: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(8);
-const Transaction: TRet<ByteListType> = /* @__PURE__ */ bytelist(MAX_BYTES_PER_TRANSACTION);
+const ExecutionAddress: ByteVectorType = /* @__PURE__ */ bytevector(20);
+const PayloadId: ByteVectorType = /* @__PURE__ */ bytevector(8);
+const Transaction: ByteListType = /* @__PURE__ */ bytelist(MAX_BYTES_PER_TRANSACTION);
 // Tree-shaking: esbuild can keep parent schema builders alive through inline arithmetic args.
-const Blob: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(
+const Blob: ByteVectorType = /* @__PURE__ */ bytevector(
   /* @__PURE__ */ (() => BYTES_PER_FIELD_ELEMENT * FIELD_ELEMENTS_PER_BLOB)()
 );
-const Cell: TRet<ByteVectorType> = /* @__PURE__ */ bytevector(
+const Cell: ByteVectorType = /* @__PURE__ */ bytevector(
   /* @__PURE__ */ (() => BYTES_PER_FIELD_ELEMENT * FIELD_ELEMENTS_PER_CELL)()
 );
 
@@ -2325,7 +2328,7 @@ const BeaconState: ContainerCoder<{
 export const DenebBeaconState: typeof BeaconState = BeaconState;
 const progressiveFields = <T extends Record<string, SSZCoder<any>>>(
   fields: T
-): TRet<ProgressiveContainerCoder<T>> =>
+): ProgressiveContainerCoder<T> =>
   progressiveContainer(
     // simple-serialize.md §Illegal types bans inactive trailing slots, so current consensus containers use only live fields.
     Object.keys(fields).map(() => true),
@@ -2985,7 +2988,7 @@ const lightClient = <Header extends SSZCoder<any>>(
   header: Header,
   syncDepth: number,
   finalityDepth: number
-): TRet<LightClientProfile<Header>> => {
+): LightClientProfile<Header> => {
   const LightClientBootstrapFork = /* @__PURE__ */ container({
     header,
     current_sync_committee: SyncCommittee,
@@ -3018,8 +3021,7 @@ const lightClient = <Header extends SSZCoder<any>>(
     LightClientUpdate: LightClientUpdateFork,
     LightClientFinalityUpdate: LightClientFinalityUpdateFork,
     LightClientOptimisticUpdate: LightClientOptimisticUpdateFork,
-    // TRet annotates the public byte boundary; the generic header is already an SSZ coder.
-  } as unknown as TRet<LightClientProfile<Header>>;
+  };
 };
 // Altair light-client headers contain only a beacon header.
 const LightClientHeaderAltair: ContainerCoder<{ beacon: typeof BeaconBlockHeader }> =
@@ -3172,7 +3174,7 @@ type ETH2_BASE_TYPES = {
 };
 // Private construction registry: older fork coders below need stable/shared
 // pieces without accidentally depending on the public latest-fork ETH2_TYPES.
-const ETH2_BASE: TRet<ETH2_BASE_TYPES> = /* @__PURE__ */ freezeRegistry<ETH2_BASE_TYPES>({
+const ETH2_BASE: ETH2_BASE_TYPES = /* @__PURE__ */ freezeRegistry<ETH2_BASE_TYPES>({
   Slot,
   Epoch,
   CommitteeIndex,
@@ -3259,17 +3261,15 @@ const ETH2_BASE: TRet<ETH2_BASE_TYPES> = /* @__PURE__ */ freezeRegistry<ETH2_BAS
   PendingBalanceDeposit,
   PendingPartialWithdrawal,
   PendingConsolidation,
-}) as TRet<ETH2_BASE_TYPES>;
+});
 
 // Progressive attestation mirrors the Electra attestation field order under EIP-7688 progressive merkleization.
-const ProgressiveAttestation: TRet<
-  ProgressiveContainerCoder<{
-    aggregation_bits: BitListType;
-    data: typeof AttestationData;
-    signature: typeof BLSSignature;
-    committee_bits: BitVectorType;
-  }>
-> = /* @__PURE__ */ progressiveFields({
+const ProgressiveAttestation: ProgressiveContainerCoder<{
+  aggregation_bits: BitListType;
+  data: typeof AttestationData;
+  signature: typeof BLSSignature;
+  committee_bits: BitVectorType;
+}> = /* @__PURE__ */ progressiveFields({
   aggregation_bits: /* @__PURE__ */ bitlist(
     /* @__PURE__ */ (() => MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT)()
   ),
@@ -3278,13 +3278,11 @@ const ProgressiveAttestation: TRet<
   committee_bits: /* @__PURE__ */ bitvector(MAX_COMMITTEES_PER_SLOT),
 });
 // Progressive indexed attestation mirrors the Electra slashable-evidence shape while widening `attesting_indices`.
-const ProgressiveIndexedAttestation: TRet<
-  ProgressiveContainerCoder<{
-    attesting_indices: ListType<SSZValue<typeof ValidatorIndex>>;
-    data: typeof AttestationData;
-    signature: typeof BLSSignature;
-  }>
-> = /* @__PURE__ */ progressiveFields({
+const ProgressiveIndexedAttestation: ProgressiveContainerCoder<{
+  attesting_indices: ListType<SSZValue<typeof ValidatorIndex>>;
+  data: typeof AttestationData;
+  signature: typeof BLSSignature;
+}> = /* @__PURE__ */ progressiveFields({
   attesting_indices: /* @__PURE__ */ list(
     /* @__PURE__ */ (() => MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT)(),
     ValidatorIndex
@@ -3406,7 +3404,7 @@ type ETH2_CONSENSUS = {
  * They may change with the progressive-SSZ spec; fork-aware callers should use
  * `ETH2_PROFILES.<fork>`.
  */
-export const ETH2_CONSENSUS: TRet<ETH2_CONSENSUS> = /* @__PURE__ */ freezeRegistry<ETH2_CONSENSUS>({
+export const ETH2_CONSENSUS: ETH2_CONSENSUS = /* @__PURE__ */ freezeRegistry<ETH2_CONSENSUS>({
   ProgressiveAttestation,
   ProgressiveIndexedAttestation,
   ProgressiveAttesterSlashing,
@@ -3415,7 +3413,7 @@ export const ETH2_CONSENSUS: TRet<ETH2_CONSENSUS> = /* @__PURE__ */ freezeRegist
   ProgressiveExecutionPayloadHeader,
   ProgressiveBeaconBlockBody,
   ProgressiveBeaconState,
-}) as TRet<ETH2_CONSENSUS>;
+});
 
 // Tests (electra profiles): https://github.com/ethereum/consensus-specs/pull/3844#issuecomment-2239285376
 // NOTE: these are different from EIP-7688 by some reasons, but since nothing is merged/completed in eth side, we just trying
@@ -3642,21 +3640,17 @@ const LightClientElectra = {
   LightClientOptimisticUpdate: LightClientOptimisticUpdateElectra,
 };
 
-type ForkBeaconBlock<Body extends SSZCoder<any>> = TRet<
-  ContainerCoder<{
-    slot: typeof Slot;
-    proposer_index: typeof ValidatorIndex;
-    parent_root: typeof Root;
-    state_root: typeof Root;
-    body: Body;
-  }>
->;
-type SignedMessage<Message extends SSZCoder<any>> = TRet<
-  ContainerCoder<{
-    message: Message;
-    signature: typeof BLSSignature;
-  }>
->;
+type ForkBeaconBlock<Body extends SSZCoder<any>> = ContainerCoder<{
+  slot: typeof Slot;
+  proposer_index: typeof ValidatorIndex;
+  parent_root: typeof Root;
+  state_root: typeof Root;
+  body: Body;
+}>;
+type SignedMessage<Message extends SSZCoder<any>> = ContainerCoder<{
+  message: Message;
+  signature: typeof BLSSignature;
+}>;
 type Phase0BeaconBlockBodyFields = {
   randao_reveal: typeof BLSSignature;
   eth1_data: typeof Eth1Data;
@@ -3759,7 +3753,7 @@ type BellatrixExecutionPayloadHeaderFields = Omit<
 
 /** Capella Types */
 // Capella block bodies embed the full payload; only BeaconState.latest_execution_payload_header stores the header form.
-const CapellaExecutionPayload: TRet<ContainerCoder<CapellaExecutionPayloadFields>> =
+const CapellaExecutionPayload: ContainerCoder<CapellaExecutionPayloadFields> =
   /* @__PURE__ */ (() =>
     container({
       parent_hash: ETH2_BASE.Hash32,
@@ -3778,9 +3772,7 @@ const CapellaExecutionPayload: TRet<ContainerCoder<CapellaExecutionPayloadFields
       transactions: /* @__PURE__ */ list(MAX_TRANSACTIONS_PER_PAYLOAD, ETH2_BASE.Transaction),
       withdrawals: /* @__PURE__ */ list(MAX_WITHDRAWALS_PER_PAYLOAD, ETH2_BASE.Withdrawal),
     }))();
-const _CapellaExecutionPayloadHeader = (): TRet<
-  ContainerCoder<CapellaExecutionPayloadHeaderFields>
-> =>
+const _CapellaExecutionPayloadHeader = (): ContainerCoder<CapellaExecutionPayloadHeaderFields> =>
   container({
     parent_hash: ETH2_BASE.Hash32,
     fee_recipient: ETH2_BASE.ExecutionAddress,
@@ -3809,7 +3801,7 @@ type CapellaExecutionPayloadHeader = ReturnType<typeof _CapellaExecutionPayloadH
  * const header = CapellaExecutionPayloadHeader.default;
  * ```
  */
-export const CapellaExecutionPayloadHeader: TRet<CapellaExecutionPayloadHeader> =
+export const CapellaExecutionPayloadHeader: CapellaExecutionPayloadHeader =
   /* @__PURE__ */ _CapellaExecutionPayloadHeader();
 // Capella light-client headers add execution header proof fields.
 const LightClientHeaderCapella: ContainerCoder<{
@@ -3828,8 +3820,8 @@ const LightClientCapella: LightClientProfile<typeof LightClientHeaderCapella> =
     FINALIZED_ROOT_DEPTH
   );
 
-type CapellaBeaconBlockBody = TRet<
-  ContainerCoder<PayloadBeaconBlockBodyFields<typeof CapellaExecutionPayload>>
+type CapellaBeaconBlockBody = ContainerCoder<
+  PayloadBeaconBlockBodyFields<typeof CapellaExecutionPayload>
 >;
 const CapellaBeaconBlockBody: CapellaBeaconBlockBody = /* @__PURE__ */ (() =>
   container({
@@ -3849,38 +3841,36 @@ const CapellaBeaconBlockBody: CapellaBeaconBlockBody = /* @__PURE__ */ (() =>
     ),
   }) as CapellaBeaconBlockBody)();
 type CapellaBeaconBlock = ForkBeaconBlock<typeof CapellaBeaconBlockBody>;
-const _CapellaBeaconBlock = (): TRet<CapellaBeaconBlock> =>
+const _CapellaBeaconBlock = (): CapellaBeaconBlock =>
   container({
     slot: ETH2_BASE.Slot,
     proposer_index: ETH2_BASE.ValidatorIndex,
     parent_root: ETH2_BASE.Root,
     state_root: ETH2_BASE.Root,
     body: CapellaBeaconBlockBody,
-  }) as TRet<CapellaBeaconBlock>;
+  });
 /** SSZ coder for a Capella beacon block. */
-export const CapellaBeaconBlock: TRet<CapellaBeaconBlock> = /* @__PURE__ */ _CapellaBeaconBlock();
+export const CapellaBeaconBlock: CapellaBeaconBlock = /* @__PURE__ */ _CapellaBeaconBlock();
 
 type CapellaSignedBeaconBlock = SignedMessage<CapellaBeaconBlock>;
-const _CapellaSignedBeaconBlock = (): TRet<CapellaSignedBeaconBlock> =>
+const _CapellaSignedBeaconBlock = (): CapellaSignedBeaconBlock =>
   container({
     message: CapellaBeaconBlock,
     signature: ETH2_BASE.BLSSignature,
-  }) as TRet<CapellaSignedBeaconBlock>;
+  });
 /** SSZ coder for a signed Capella beacon block. */
-export const CapellaSignedBeaconBlock: TRet<CapellaSignedBeaconBlock> =
+export const CapellaSignedBeaconBlock: CapellaSignedBeaconBlock =
   /* @__PURE__ */ _CapellaSignedBeaconBlock();
 
-type CapellaBeaconState = TRet<
-  ContainerCoder<
-    AltairBeaconStateFields & {
-      latest_execution_payload_header: typeof CapellaExecutionPayloadHeader;
-      next_withdrawal_index: typeof uint64;
-      next_withdrawal_validator_index: typeof uint64;
-      historical_summaries: ListType<SSZValue<typeof ETH2_BASE.HistoricalSummary>>;
-    }
-  >
+type CapellaBeaconState = ContainerCoder<
+  AltairBeaconStateFields & {
+    latest_execution_payload_header: typeof CapellaExecutionPayloadHeader;
+    next_withdrawal_index: typeof uint64;
+    next_withdrawal_validator_index: typeof uint64;
+    historical_summaries: ListType<SSZValue<typeof ETH2_BASE.HistoricalSummary>>;
+  }
 >;
-const _CapellaBeaconState = (): TRet<CapellaBeaconState> =>
+const _CapellaBeaconState = (): CapellaBeaconState =>
   container({
     genesis_time: uint64,
     genesis_validators_root: ETH2_BASE.Root,
@@ -3919,46 +3909,46 @@ const _CapellaBeaconState = (): TRet<CapellaBeaconState> =>
     next_withdrawal_index: uint64,
     next_withdrawal_validator_index: uint64,
     historical_summaries: /* @__PURE__ */ list(HISTORICAL_ROOTS_LIMIT, ETH2_BASE.HistoricalSummary),
-  }) as TRet<CapellaBeaconState>;
+  });
 /** SSZ coder for a Capella beacon state. */
-export const CapellaBeaconState: TRet<CapellaBeaconState> = /* @__PURE__ */ _CapellaBeaconState();
+export const CapellaBeaconState: CapellaBeaconState = /* @__PURE__ */ _CapellaBeaconState();
 
 /** Electra Types */
 type ElectraBeaconBlock = ForkBeaconBlock<typeof ProgressiveBeaconBlockBody>;
-const _ElectraBeaconBlock = (): TRet<ElectraBeaconBlock> =>
+const _ElectraBeaconBlock = (): ElectraBeaconBlock =>
   container({
     slot: ETH2_BASE.Slot,
     proposer_index: ETH2_BASE.ValidatorIndex,
     parent_root: ETH2_BASE.Root,
     state_root: ETH2_BASE.Root,
     body: ProgressiveBeaconBlockBody,
-  }) as TRet<ElectraBeaconBlock>;
+  });
 /**
  * Legacy progressive-body Electra block coder.
  *
  * @deprecated This export does not compute the consensus Electra block Merkle root. Use
  * `ETH2_PROFILES.electra.BeaconBlock` for signing or verification.
  */
-export const ElectraBeaconBlock: TRet<ElectraBeaconBlock> = /* @__PURE__ */ _ElectraBeaconBlock();
+export const ElectraBeaconBlock: ElectraBeaconBlock = /* @__PURE__ */ _ElectraBeaconBlock();
 
 type ElectraSignedBeaconBlock = SignedMessage<ElectraBeaconBlock>;
-const _ElectraSignedBeaconBlock = (): TRet<ElectraSignedBeaconBlock> =>
+const _ElectraSignedBeaconBlock = (): ElectraSignedBeaconBlock =>
   container({
     message: ElectraBeaconBlock,
     signature: ETH2_BASE.BLSSignature,
-  }) as TRet<ElectraSignedBeaconBlock>;
+  });
 /**
  * Legacy signed progressive-body Electra block coder.
  *
  * @deprecated This export does not compute the consensus Electra block Merkle root. Use
  * `ETH2_PROFILES.electra.SignedBeaconBlock` for signing or verification.
  */
-export const ElectraSignedBeaconBlock: TRet<ElectraSignedBeaconBlock> =
+export const ElectraSignedBeaconBlock: ElectraSignedBeaconBlock =
   /* @__PURE__ */ _ElectraSignedBeaconBlock();
 
 /** Bellatrix Types */
 // Bellatrix block bodies embed the full payload; only BeaconState.latest_execution_payload_header stores the header form.
-const BellatrixExecutionPayload: TRet<ContainerCoder<BellatrixExecutionPayloadFields>> =
+const BellatrixExecutionPayload: ContainerCoder<BellatrixExecutionPayloadFields> =
   /* @__PURE__ */ (() =>
     container({
       parent_hash: ETH2_BASE.Hash32,
@@ -3976,25 +3966,24 @@ const BellatrixExecutionPayload: TRet<ContainerCoder<BellatrixExecutionPayloadFi
       block_hash: ETH2_BASE.Hash32,
       transactions: /* @__PURE__ */ list(MAX_TRANSACTIONS_PER_PAYLOAD, ETH2_BASE.Transaction),
     }))();
-const _BellatrixExecutionPayloadHeader = (): TRet<
-  ContainerCoder<BellatrixExecutionPayloadHeaderFields>
-> =>
-  container({
-    parent_hash: ETH2_BASE.Hash32,
-    fee_recipient: ETH2_BASE.ExecutionAddress,
-    state_root: ETH2_BASE.Bytes32,
-    receipts_root: ETH2_BASE.Bytes32,
-    logs_bloom: /* @__PURE__ */ bytevector(BYTES_PER_LOGS_BLOOM),
-    prev_randao: ETH2_BASE.Bytes32,
-    block_number: uint64,
-    gas_limit: uint64,
-    gas_used: uint64,
-    timestamp: uint64,
-    extra_data: /* @__PURE__ */ bytelist(MAX_EXTRA_DATA_BYTES),
-    base_fee_per_gas: uint256,
-    block_hash: ETH2_BASE.Hash32,
-    transactions_root: ETH2_BASE.Root,
-  });
+const _BellatrixExecutionPayloadHeader =
+  (): ContainerCoder<BellatrixExecutionPayloadHeaderFields> =>
+    container({
+      parent_hash: ETH2_BASE.Hash32,
+      fee_recipient: ETH2_BASE.ExecutionAddress,
+      state_root: ETH2_BASE.Bytes32,
+      receipts_root: ETH2_BASE.Bytes32,
+      logs_bloom: /* @__PURE__ */ bytevector(BYTES_PER_LOGS_BLOOM),
+      prev_randao: ETH2_BASE.Bytes32,
+      block_number: uint64,
+      gas_limit: uint64,
+      gas_used: uint64,
+      timestamp: uint64,
+      extra_data: /* @__PURE__ */ bytelist(MAX_EXTRA_DATA_BYTES),
+      base_fee_per_gas: uint256,
+      block_hash: ETH2_BASE.Hash32,
+      transactions_root: ETH2_BASE.Root,
+    });
 type BellatrixExecutionPayloadHeader = ReturnType<typeof _BellatrixExecutionPayloadHeader>;
 /**
  * SSZ coder for the Bellatrix execution payload header.
@@ -4006,11 +3995,11 @@ type BellatrixExecutionPayloadHeader = ReturnType<typeof _BellatrixExecutionPayl
  * const header = BellatrixExecutionPayloadHeader.default;
  * ```
  */
-export const BellatrixExecutionPayloadHeader: TRet<BellatrixExecutionPayloadHeader> =
+export const BellatrixExecutionPayloadHeader: BellatrixExecutionPayloadHeader =
   /* @__PURE__ */ _BellatrixExecutionPayloadHeader();
 
-type BellatrixBeaconBlockBody = TRet<
-  ContainerCoder<BellatrixBeaconBlockBodyFields<typeof BellatrixExecutionPayload>>
+type BellatrixBeaconBlockBody = ContainerCoder<
+  BellatrixBeaconBlockBodyFields<typeof BellatrixExecutionPayload>
 >;
 const BellatrixBeaconBlockBody: BellatrixBeaconBlockBody = /* @__PURE__ */ (() =>
   container({
@@ -4026,36 +4015,33 @@ const BellatrixBeaconBlockBody: BellatrixBeaconBlockBody = /* @__PURE__ */ (() =
     execution_payload: BellatrixExecutionPayload,
   }) as BellatrixBeaconBlockBody)();
 type BellatrixBeaconBlock = ForkBeaconBlock<typeof BellatrixBeaconBlockBody>;
-const _BellatrixBeaconBlock = (): TRet<BellatrixBeaconBlock> =>
+const _BellatrixBeaconBlock = (): BellatrixBeaconBlock =>
   container({
     slot: ETH2_BASE.Slot,
     proposer_index: ETH2_BASE.ValidatorIndex,
     parent_root: ETH2_BASE.Root,
     state_root: ETH2_BASE.Root,
     body: BellatrixBeaconBlockBody,
-  }) as TRet<BellatrixBeaconBlock>;
+  });
 /** SSZ coder for a Bellatrix beacon block. */
-export const BellatrixBeaconBlock: TRet<BellatrixBeaconBlock> =
-  /* @__PURE__ */ _BellatrixBeaconBlock();
+export const BellatrixBeaconBlock: BellatrixBeaconBlock = /* @__PURE__ */ _BellatrixBeaconBlock();
 
 type BellatrixSignedBeaconBlock = SignedMessage<BellatrixBeaconBlock>;
-const _BellatrixSignedBeaconBlock = (): TRet<BellatrixSignedBeaconBlock> =>
+const _BellatrixSignedBeaconBlock = (): BellatrixSignedBeaconBlock =>
   container({
     message: BellatrixBeaconBlock,
     signature: ETH2_BASE.BLSSignature,
-  }) as TRet<BellatrixSignedBeaconBlock>;
+  });
 /** SSZ coder for a signed Bellatrix beacon block. */
-export const BellatrixSignedBeaconBlock: TRet<BellatrixSignedBeaconBlock> =
+export const BellatrixSignedBeaconBlock: BellatrixSignedBeaconBlock =
   /* @__PURE__ */ _BellatrixSignedBeaconBlock();
 
-type BellatrixBeaconState = TRet<
-  ContainerCoder<
-    AltairBeaconStateFields & {
-      latest_execution_payload_header: typeof BellatrixExecutionPayloadHeader;
-    }
-  >
+type BellatrixBeaconState = ContainerCoder<
+  AltairBeaconStateFields & {
+    latest_execution_payload_header: typeof BellatrixExecutionPayloadHeader;
+  }
 >;
-const _BellatrixBeaconState = (): TRet<BellatrixBeaconState> =>
+const _BellatrixBeaconState = (): BellatrixBeaconState =>
   container({
     genesis_time: uint64,
     genesis_validators_root: ETH2_BASE.Root,
@@ -4091,13 +4077,12 @@ const _BellatrixBeaconState = (): TRet<BellatrixBeaconState> =>
     current_sync_committee: ETH2_BASE.SyncCommittee,
     next_sync_committee: ETH2_BASE.SyncCommittee,
     latest_execution_payload_header: BellatrixExecutionPayloadHeader,
-  }) as TRet<BellatrixBeaconState>;
+  });
 /** SSZ coder for a Bellatrix beacon state. */
-export const BellatrixBeaconState: TRet<BellatrixBeaconState> =
-  /* @__PURE__ */ _BellatrixBeaconState();
+export const BellatrixBeaconState: BellatrixBeaconState = /* @__PURE__ */ _BellatrixBeaconState();
 
 /** Altair Types */
-type AltairBeaconBlockBody = TRet<ContainerCoder<AltairBeaconBlockBodyFields>>;
+type AltairBeaconBlockBody = ContainerCoder<AltairBeaconBlockBodyFields>;
 const AltairBeaconBlockBody: AltairBeaconBlockBody = /* @__PURE__ */ (() =>
   container({
     randao_reveal: ETH2_BASE.BLSSignature,
@@ -4111,29 +4096,29 @@ const AltairBeaconBlockBody: AltairBeaconBlockBody = /* @__PURE__ */ (() =>
     sync_aggregate: ETH2_BASE.SyncAggregate,
   }) as AltairBeaconBlockBody)();
 type AltairBeaconBlock = ForkBeaconBlock<typeof AltairBeaconBlockBody>;
-const _AltairBeaconBlock = (): TRet<AltairBeaconBlock> =>
+const _AltairBeaconBlock = (): AltairBeaconBlock =>
   container({
     slot: ETH2_BASE.Slot,
     proposer_index: ETH2_BASE.ValidatorIndex,
     parent_root: ETH2_BASE.Root,
     state_root: ETH2_BASE.Root,
     body: AltairBeaconBlockBody,
-  }) as TRet<AltairBeaconBlock>;
+  });
 /** SSZ coder for an Altair beacon block. */
-export const AltairBeaconBlock: TRet<AltairBeaconBlock> = /* @__PURE__ */ _AltairBeaconBlock();
+export const AltairBeaconBlock: AltairBeaconBlock = /* @__PURE__ */ _AltairBeaconBlock();
 
 type AltairSignedBeaconBlock = SignedMessage<AltairBeaconBlock>;
-const _AltairSignedBeaconBlock = (): TRet<AltairSignedBeaconBlock> =>
+const _AltairSignedBeaconBlock = (): AltairSignedBeaconBlock =>
   container({
     message: AltairBeaconBlock,
     signature: ETH2_BASE.BLSSignature,
-  }) as TRet<AltairSignedBeaconBlock>;
+  });
 /** SSZ coder for a signed Altair beacon block. */
-export const AltairSignedBeaconBlock: TRet<AltairSignedBeaconBlock> =
+export const AltairSignedBeaconBlock: AltairSignedBeaconBlock =
   /* @__PURE__ */ _AltairSignedBeaconBlock();
 
-type AltairBeaconState = TRet<ContainerCoder<AltairBeaconStateFields>>;
-const _AltairBeaconState = (): TRet<AltairBeaconState> =>
+type AltairBeaconState = ContainerCoder<AltairBeaconStateFields>;
+const _AltairBeaconState = (): AltairBeaconState =>
   container({
     genesis_time: uint64,
     genesis_validators_root: ETH2_BASE.Root,
@@ -4168,12 +4153,12 @@ const _AltairBeaconState = (): TRet<AltairBeaconState> =>
     inactivity_scores: /* @__PURE__ */ list(VALIDATOR_REGISTRY_LIMIT, uint64),
     current_sync_committee: ETH2_BASE.SyncCommittee,
     next_sync_committee: ETH2_BASE.SyncCommittee,
-  }) as TRet<AltairBeaconState>;
+  });
 /** SSZ coder for an Altair beacon state. */
-export const AltairBeaconState: TRet<AltairBeaconState> = /* @__PURE__ */ _AltairBeaconState();
+export const AltairBeaconState: AltairBeaconState = /* @__PURE__ */ _AltairBeaconState();
 
 /** Phase0 Types */
-type Phase0BeaconBlockBody = TRet<ContainerCoder<Phase0BeaconBlockBodyFields>>;
+type Phase0BeaconBlockBody = ContainerCoder<Phase0BeaconBlockBodyFields>;
 const Phase0BeaconBlockBody: Phase0BeaconBlockBody = /* @__PURE__ */ (() =>
   container({
     randao_reveal: ETH2_BASE.BLSSignature,
@@ -4186,29 +4171,29 @@ const Phase0BeaconBlockBody: Phase0BeaconBlockBody = /* @__PURE__ */ (() =>
     voluntary_exits: /* @__PURE__ */ list(MAX_VOLUNTARY_EXITS, ETH2_BASE.SignedVoluntaryExit),
   }) as Phase0BeaconBlockBody)();
 type Phase0BeaconBlock = ForkBeaconBlock<typeof Phase0BeaconBlockBody>;
-const _Phase0BeaconBlock = (): TRet<Phase0BeaconBlock> =>
+const _Phase0BeaconBlock = (): Phase0BeaconBlock =>
   container({
     slot: ETH2_BASE.Slot,
     proposer_index: ETH2_BASE.ValidatorIndex,
     parent_root: ETH2_BASE.Root,
     state_root: ETH2_BASE.Root,
     body: Phase0BeaconBlockBody,
-  }) as TRet<Phase0BeaconBlock>;
+  });
 /** SSZ coder for a Phase0 beacon block. */
-export const Phase0BeaconBlock: TRet<Phase0BeaconBlock> = /* @__PURE__ */ _Phase0BeaconBlock();
+export const Phase0BeaconBlock: Phase0BeaconBlock = /* @__PURE__ */ _Phase0BeaconBlock();
 
 type Phase0SignedBeaconBlock = SignedMessage<Phase0BeaconBlock>;
-const _Phase0SignedBeaconBlock = (): TRet<Phase0SignedBeaconBlock> =>
+const _Phase0SignedBeaconBlock = (): Phase0SignedBeaconBlock =>
   container({
     message: Phase0BeaconBlock,
     signature: ETH2_BASE.BLSSignature,
-  }) as TRet<Phase0SignedBeaconBlock>;
+  });
 /** SSZ coder for a signed Phase0 beacon block. */
-export const Phase0SignedBeaconBlock: TRet<Phase0SignedBeaconBlock> =
+export const Phase0SignedBeaconBlock: Phase0SignedBeaconBlock =
   /* @__PURE__ */ _Phase0SignedBeaconBlock();
 
-type Phase0BeaconState = TRet<ContainerCoder<Phase0BeaconStateFields>>;
-const _Phase0BeaconState = (): TRet<Phase0BeaconState> =>
+type Phase0BeaconState = ContainerCoder<Phase0BeaconStateFields>;
+const _Phase0BeaconState = (): Phase0BeaconState =>
   container({
     genesis_time: uint64,
     genesis_validators_root: ETH2_BASE.Root,
@@ -4241,9 +4226,9 @@ const _Phase0BeaconState = (): TRet<Phase0BeaconState> =>
     previous_justified_checkpoint: ETH2_BASE.Checkpoint,
     current_justified_checkpoint: ETH2_BASE.Checkpoint,
     finalized_checkpoint: ETH2_BASE.Checkpoint,
-  }) as TRet<Phase0BeaconState>;
+  });
 /** SSZ coder for a Phase0 beacon state. */
-export const Phase0BeaconState: TRet<Phase0BeaconState> = /* @__PURE__ */ _Phase0BeaconState();
+export const Phase0BeaconState: Phase0BeaconState = /* @__PURE__ */ _Phase0BeaconState();
 
 type ETH2_LEGACY_PROFILE<
   State extends SSZCoder<any>,
@@ -4373,7 +4358,7 @@ const ETH2_LEGACY_PROFILE = {
   IndexedAttestation,
 };
 /** Ethereum consensus fork profile coders. */
-export const ETH2_PROFILES: TRet<ETH2_PROFILES> = /* @__PURE__ */ (() =>
+export const ETH2_PROFILES: ETH2_PROFILES = /* @__PURE__ */ (() =>
   freezeRegistry<ETH2_PROFILES>({
     phase0: {
       ...ETH2_LEGACY_PROFILE,
@@ -4457,7 +4442,7 @@ export const ETH2_PROFILES: TRet<ETH2_PROFILES> = /* @__PURE__ */ (() =>
       DataColumnsByRootIdentifier,
       MatrixEntry,
     },
-  }))() as TRet<ETH2_PROFILES>;
+  }))();
 
 type ETH2_TYPES = Omit<ETH2_BASE_TYPES, keyof ETH2_PROFILES['fulu']> & ETH2_PROFILES['fulu'];
 /**
@@ -4476,6 +4461,6 @@ type ETH2_TYPES = Omit<ETH2_BASE_TYPES, keyof ETH2_PROFILES['fulu']> & ETH2_PROF
  * ETH2_TYPES.Checkpoint.encode({ epoch: 0n, root });
  * ```
  */
-export const ETH2_TYPES: TRet<ETH2_TYPES> = /* @__PURE__ */ freezeRegistry<ETH2_TYPES>(
+export const ETH2_TYPES: ETH2_TYPES = /* @__PURE__ */ freezeRegistry<ETH2_TYPES>(
   /* @__PURE__ */ (() => ({ ...ETH2_BASE, ...ETH2_PROFILES.fulu }))()
-) as TRet<ETH2_TYPES>;
+);

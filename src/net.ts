@@ -25,7 +25,6 @@ import {
   ethHexNum,
   isObject,
   type IWeb3Provider,
-  type TRet,
   type Web3CallArgs,
 } from './utils.ts';
 
@@ -1014,7 +1013,7 @@ export class RpcClient implements IWeb3Provider {
   contract<T extends ArrLike<FnArg>>(
     abi: T,
     address?: string
-  ): TRet<ContractType<Writable<T>, IWeb3Provider>> {
+  ): ContractType<Writable<T>, IWeb3Provider> {
     return createContract(abi, this, address);
   }
 

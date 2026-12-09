@@ -12,8 +12,6 @@ import {
   isObject,
   sign,
   strip0x,
-  type TArg,
-  type TRet,
   verify,
 } from '../utils.ts';
 import { addr } from './address.ts';
@@ -22,39 +20,35 @@ import { addr } from './address.ts';
 export type Hex = string | Uint8Array;
 export interface TypedSigner<T> {
   /** Message digest that gets signed (`hashMessage` in other libraries). */
-  getHash: (message: TArg<T>) => string;
-  sign(message: TArg<T>, privateKey: TArg<Hex>, extraEntropy?: TArg<boolean | Uint8Array>): string;
-  recoverAddress(signature: string, message: TArg<T>): string;
-  verify(signature: string, message: TArg<T>, address: string): boolean;
+  getHash: (message: T) => string;
+  sign(message: T, privateKey: Hex, extraEntropy?: boolean | Uint8Array): string;
+  recoverAddress(signature: string, message: T): string;
+  verify(signature: string, message: T, address: string): boolean;
 }
 // 0x19 <1 byte version> <version specific data> <data to sign>.
 // VERSIONS:
 // - 0x19 <0x00> <intended validator address> <data to sign>
 // - 0x19 <0x01> domainSeparator hashStruct(message)
 // - 0x19 <0x45 (E)> <thereum Signed Message:\n" + len(message)> <data to sign>
-function getSigner<T>(
-  version: number,
-  msgFn: TArg<(message: T) => Uint8Array>
-): TRet<TypedSigner<T>> {
+function getSigner<T>(version: number, msgFn: (message: T) => Uint8Array): TypedSigner<T> {
   if (version < 0 || version >= 256 || !Number.isSafeInteger(version))
     throw new Error('Wrong version byte');
   //     bytes32 hash = keccak256(abi.encodePacked(
   //       byte(0x19), byte(0), address(this), msg.value, nonce, payload));
-  const fn = msgFn as (message: TArg<T>) => Uint8Array;
-  const hashMessage = (message: TArg<T>) =>
-    keccak_256(concatBytes(new Uint8Array([0x19, version]), fn(message)));
+  const hashMessage = (message: T) =>
+    keccak_256(concatBytes(new Uint8Array([0x19, version]), msgFn(message)));
   // TODO: `v` can contain non-undefined chainId. If it is used, check it with
   // the EIP-712 domain.
   return {
-    getHash: (message: TArg<T>) => ethHex.encode(hashMessage(message)),
-    sign(message: TArg<T>, privateKey: TArg<Hex>, extraEntropy: TArg<boolean | Uint8Array> = true) {
+    getHash: (message: T) => ethHex.encode(hashMessage(message)),
+    sign(message: T, privateKey: Hex, extraEntropy: boolean | Uint8Array = true) {
       const hash = hashMessage(message);
       if (typeof privateKey === 'string') privateKey = ethHex.decode(privateKey);
       const sig = sign(hash, privateKey, extraEntropy);
       const end = sig.recovery === 0 ? '1b' : '1c';
       return add0x(sig.toHex('compact') + end);
     },
-    recoverAddress(signature: string, message: TArg<T>) {
+    recoverAddress(signature: string, message: T) {
       astring(signature);
       const hash = hashMessage(message);
       signature = strip0x(signature);
@@ -67,14 +61,14 @@ function getSigner<T>(
       if (!verify(sig.toBytes('compact'), hash, publicKey)) throw new Error('invalid signature');
       return addr.fromPublicKey(publicKey);
     },
-    verify(signature: string, message: TArg<T>, address: string): boolean {
+    verify(signature: string, message: T, address: string): boolean {
       const recAddr = this.recoverAddress(signature, message);
       const low = recAddr.toLowerCase();
       const upp = recAddr.toUpperCase();
       if (address === low || address === upp) return true; // non-checksummed
       return recAddr === address; // checksummed
     },
-  } as TRet<TypedSigner<T>>;
+  };
 }
 
 // EIP-191/EIP-7749: 0x19 <0x00> <intended validator address> <data to sign>
@@ -87,8 +81,8 @@ function getSigner<T>(
 // );
 
 // EIP-191: 0x19 <0x45 (E)> <thereum Signed Message:\n" + len(message)> <data to sign>
-export const eip191Signer: TRet<TypedSigner<string | Uint8Array>> = /* @__PURE__ */ deepFreeze(
-  /* @__PURE__ */ getSigner(0x45, (msg: TArg<string | Uint8Array>) => {
+export const eip191Signer: TypedSigner<string | Uint8Array> = /* @__PURE__ */ deepFreeze(
+  /* @__PURE__ */ getSigner(0x45, (msg: string | Uint8Array) => {
     if (typeof msg === 'string') msg = utf8ToBytes(msg);
     return concatBytes(utf8ToBytes(`thereum Signed Message:\n${msg.length}`), msg);
   })
@@ -216,7 +210,7 @@ function getDependencies(types: EIP712Types): Record<string, Set<string>> {
   }
   // This should be more efficient with toposort + cycle detection, but I've already spent too much time here
   // and for most cases there won't be a lot of types here anyway.
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     changed = false;
     for (const [name, curDeps] of Object.entries(res)) {
       // Map here, because curDeps will change
@@ -284,7 +278,7 @@ export function encodeType(types: EIP712Types, type: string): string {
 
 // This re-uses domain per multiple requests, which is based on assumption that domain is static for different requests with
 // different types. Please raise issue if you have different use case.
-export function encoder<T extends EIP712Types>(types: T, domain: TArg<GetType<T, 'EIP712Domain'>>) {
+export function encoder<T extends EIP712Types>(types: T, domain: GetType<T, 'EIP712Domain'>) {
   if (!isObject(domain)) throw Error(`wrong domain=${domain}`);
   if (!isObject(types)) throw Error(`wrong types=${types}`);
   // Keep validation and all later encoding on the same immutable schema. Otherwise,
@@ -298,7 +292,7 @@ export function encoder<T extends EIP712Types>(types: T, domain: TArg<GetType<T,
     withHash: boolean,
     depth: number,
     budget: EncodeBudget
-  ): TRet<Uint8Array> => {
+  ): Uint8Array<ArrayBuffer> => {
     if (depth > MAX_EIP712_MESSAGE_DEPTH)
       throw new RangeError(`EIP712: message too deep, limit is ${MAX_EIP712_MESSAGE_DEPTH}`);
     if (++budget.nodes > MAX_EIP712_MESSAGE_NODES)
@@ -316,7 +310,7 @@ export function encoder<T extends EIP712Types>(types: T, domain: TArg<GetType<T,
         );
       const hash = keccak_256.create();
       for (const item of data) hash.update(encodeField(p.item, item, true, depth + 1, budget));
-      return hash.digest() as TRet<Uint8Array>;
+      return hash.digest();
     }
     if (p.type === 'struct') {
       const def = schema[type];
@@ -345,25 +339,25 @@ export function encoder<T extends EIP712Types>(types: T, domain: TArg<GetType<T,
           offset += 32;
         }
       }
-      return (hash ? hash.digest() : res!) as TRet<Uint8Array>;
+      return hash ? hash.digest() : res!;
     }
     if (type === 'string' || type === 'bytes') {
       if (type === 'bytes' && typeof data === 'string') data = ethHex.decode(data);
-      return keccak_256(typeof data === 'string' ? utf8ToBytes(data) : data) as TRet<Uint8Array>; // hashed as is!
+      return keccak_256(typeof data === 'string' ? utf8ToBytes(data) : data); // hashed as is!
     }
     // Type conversion is neccessary here, because we can get data from JSON (no Uint8Arrays/bigints).
     if (type.startsWith('bytes') && typeof data === 'string') data = ethHex.decode(data);
     if ((type.startsWith('int') || type.startsWith('uint')) && typeof data === 'string')
       data = BigInt(data);
-    return mapComponent({ type }).encode(data) as TRet<Uint8Array>;
+    return mapComponent({ type }).encode(data);
   };
-  const encodeData = <K extends Key<T>>(type: K, data: TArg<GetType<T, K>>) => {
+  const encodeData = <K extends Key<T>>(type: K, data: GetType<T, K>) => {
     astring(type);
     if (!schema[type]) throw new Error(`Unknown type: ${type}`);
     if (!isObject(data)) throw new Error('wrong data object');
     return encodeField(type, data, false, 0, { nodes: 0 });
   };
-  const structHash = (type: Key<T>, data: any) => keccak_256(encodeData(type, data) as Uint8Array);
+  const structHash = (type: Key<T>, data: any) => keccak_256(encodeData(type, data));
   const domainHash = structHash('EIP712Domain', domain);
   // NOTE: we cannot use Msg here, since its already parametrized and everything will break.
   const signer = getSigner(0x01, (msg: { primaryType: string; message: any }) => {
@@ -373,29 +367,29 @@ export function encoder<T extends EIP712Types>(types: T, domain: TArg<GetType<T,
     return concatBytes(domainHash, structHash(msg.primaryType, msg.message));
   });
   return {
-    encodeData: <K extends Key<T>>(type: K, message: TArg<GetType<T, K>>): string =>
+    encodeData: <K extends Key<T>>(type: K, message: GetType<T, K>): string =>
       ethHex.encode(encodeData(type, message)),
-    structHash: <K extends Key<T>>(type: K, message: TArg<GetType<T, K>>): string =>
+    structHash: <K extends Key<T>>(type: K, message: GetType<T, K>): string =>
       ethHex.encode(structHash(type, message)),
     // Signer
-    getHash: <K extends Key<T>>(primaryType: K, message: TArg<GetType<T, K>>): string =>
+    getHash: <K extends Key<T>>(primaryType: K, message: GetType<T, K>): string =>
       signer.getHash({ primaryType, message }),
     sign: <K extends Key<T>>(
       primaryType: K,
-      message: TArg<GetType<T, K>>,
-      privateKey: TArg<Hex>,
-      extraEntropy?: TArg<boolean | Uint8Array>
+      message: GetType<T, K>,
+      privateKey: Hex,
+      extraEntropy?: boolean | Uint8Array
     ): string => signer.sign({ primaryType, message }, privateKey, extraEntropy),
     verify: <K extends Key<T>>(
       primaryType: K,
       signature: string,
-      message: TArg<GetType<T, K>>,
+      message: GetType<T, K>,
       address: string
     ): boolean => signer.verify(signature, { primaryType, message }, address),
     recoverAddress: <K extends Key<T>>(
       primaryType: K,
       signature: string,
-      message: TArg<GetType<T, K>>
+      message: GetType<T, K>
     ): string => signer.recoverAddress(signature, { primaryType, message }),
   };
 }
@@ -413,7 +407,7 @@ const domainTypes = { EIP712Domain: EIP712Domain as DomainParams };
 export type EIP712Domain = Partial<GetType<typeof domainTypes, 'EIP712Domain'>>;
 
 // Filter unused domain fields from type
-export function getDomainType(domain: TArg<EIP712Domain>) {
+export function getDomainType(domain: EIP712Domain) {
   // EIP-712 domain fields are explicit; inherited props must not affect the type hash.
   return EIP712Domain.filter(
     ({ name }) => Object.hasOwn(domain, name) && domain[name] !== undefined
@@ -427,14 +421,14 @@ export type TypedData<T extends EIP712Types, K extends Key<T>> = {
   message: GetType<T, K>;
 };
 
-const getTypedTypes = <T extends EIP712Types, K extends Key<T>>(typed: TArg<TypedData<T, K>>) => ({
+const getTypedTypes = <T extends EIP712Types, K extends Key<T>>(typed: TypedData<T, K>) => ({
   // EIP-712 JSON-RPC payloads may include `types.EIP712Domain`; keep it authoritative
   // and use the derived domain type only as a fallback when the payload omits it.
   EIP712Domain: getDomainType(typed.domain as EIP712Domain),
   ...typed.types,
 });
 
-function validateTyped<T extends EIP712Types, K extends Key<T>>(t: TArg<TypedData<T, K>>) {
+function validateTyped<T extends EIP712Types, K extends Key<T>>(t: TypedData<T, K>) {
   if (!isObject(t)) throw new TypeError('"typed" expected object, got type=' + typeof t);
   if (!isObject(t.message)) throw new Error('wrong message');
   if (!isObject(t.domain)) throw new Error('wrong domain');
@@ -445,33 +439,28 @@ function validateTyped<T extends EIP712Types, K extends Key<T>>(t: TArg<TypedDat
 }
 
 export function encodeData<T extends EIP712Types, K extends Key<T>>(
-  typed: TArg<TypedData<T, K>>
+  typed: TypedData<T, K>
 ): string {
   validateTyped(typed);
   return encoder(getTypedTypes(typed) as T, typed.domain).encodeData(
-    typed.primaryType as K,
+    typed.primaryType,
     typed.message
   );
 }
 
-export function sigHash<T extends EIP712Types, K extends Key<T>>(
-  typed: TArg<TypedData<T, K>>
-): string {
+export function sigHash<T extends EIP712Types, K extends Key<T>>(typed: TypedData<T, K>): string {
   validateTyped(typed);
-  return encoder(getTypedTypes(typed) as T, typed.domain).getHash(
-    typed.primaryType as K,
-    typed.message
-  );
+  return encoder(getTypedTypes(typed) as T, typed.domain).getHash(typed.primaryType, typed.message);
 }
 
 export function signTyped<T extends EIP712Types, K extends Key<T>>(
-  typed: TArg<TypedData<T, K>>,
-  privateKey: TArg<Hex>,
-  extraEntropy?: TArg<boolean | Uint8Array>
+  typed: TypedData<T, K>,
+  privateKey: Hex,
+  extraEntropy?: boolean | Uint8Array
 ): string {
   validateTyped(typed);
   return encoder(getTypedTypes(typed) as T, typed.domain).sign(
-    typed.primaryType as K,
+    typed.primaryType,
     typed.message,
     privateKey,
     extraEntropy
@@ -480,12 +469,12 @@ export function signTyped<T extends EIP712Types, K extends Key<T>>(
 
 export function verifyTyped<T extends EIP712Types, K extends Key<T>>(
   signature: string,
-  typed: TArg<TypedData<T, K>>,
+  typed: TypedData<T, K>,
   address: string
 ): boolean {
   validateTyped(typed);
   return encoder(getTypedTypes(typed) as T, typed.domain).verify(
-    typed.primaryType as K,
+    typed.primaryType,
     signature,
     typed.message,
     address
@@ -494,11 +483,11 @@ export function verifyTyped<T extends EIP712Types, K extends Key<T>>(
 
 export function recoverAddressTyped<T extends EIP712Types, K extends Key<T>>(
   signature: string,
-  typed: TArg<TypedData<T, K>>
+  typed: TypedData<T, K>
 ): string {
   validateTyped(typed);
   return encoder(getTypedTypes(typed) as T, typed.domain).recoverAddress(
-    typed.primaryType as K,
+    typed.primaryType,
     signature,
     typed.message
   );

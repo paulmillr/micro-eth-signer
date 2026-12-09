@@ -1,5 +1,4 @@
 import * as P from 'micro-packed';
-import { type TRet } from '../utils.ts';
 
 // prettier-ignore
 type IntIdxType = ''    | '8'   | '16'  | '24'  | '32'  | '40'  | '48'  | '56'  |
@@ -164,10 +163,8 @@ function isDyn<T>(args: P.CoderType<T>[] | Record<string, P.CoderType<T>>) {
 
 // NOTE: we need as const if we want to access string as values inside types :(
 const MAX_COMPONENT_DEPTH = 128;
-export function mapComponent<T extends BaseComponent>(
-  c: T
-): TRet<P.CoderType<MapType<Writable<T>>>> {
-  return mapComponentInner(c, 0) as TRet<P.CoderType<MapType<Writable<T>>>>;
+export function mapComponent<T extends BaseComponent>(c: T): P.CoderType<MapType<Writable<T>>> {
+  return mapComponentInner(c, 0) as P.CoderType<MapType<Writable<T>>>;
 }
 
 function mapComponentInner(c: any, depth: number): P.CoderType<any> {
@@ -243,7 +240,7 @@ function mapComponentInner(c: any, depth: number): P.CoderType<any> {
 // TODO: try merge with mapComponent
 export function mapArgs<T extends ArrLike<Component<string>>>(
   args: T
-): TRet<P.CoderType<ArgsType<Writable<T>>>> {
+): P.CoderType<ArgsType<Writable<T>>> {
   // More ergonomic input/output
   if (args.length === 1) return mapComponent(args[0] as any) as any;
   let hasNames = true;

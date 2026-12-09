@@ -5,8 +5,6 @@ import {
   isBytes as _isBytes,
   bytesToHex,
   concatBytes,
-  type TArg,
-  type TRet,
 } from '@noble/hashes/utils.js';
 import { type Coder, coders } from 'micro-packed';
 
@@ -192,20 +190,25 @@ export const amounts: {
 // 0x num = BigInt(0)
 const leadingZerosRe = /^0+/;
 const ethQuantityRe = /^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$/;
-const genEthHex = (keepLeadingZero = true): TRet<Coder<Bytes, string>> =>
+/** Ethereum hex coder that decodes strings into freshly allocated bytes. */
+export interface EthHexCoder extends Coder<Bytes, string> {
+  decode: (data: string) => Uint8Array<ArrayBuffer>;
+  encode: (data: Uint8Array) => string;
+}
+const genEthHex = (keepLeadingZero = true): EthHexCoder =>
   deepFreeze({
-    decode: (data: string): TRet<Uint8Array> => {
+    decode: (data: string): Uint8Array<ArrayBuffer> => {
       if (typeof data !== 'string') throw new Error('hex data must be a string');
       let hex = strip0x(data);
       hex = hex.length & 1 ? `0${hex}` : hex;
       return _hexToBytes(hex);
     },
-    encode: (data: TArg<Uint8Array>): string => {
+    encode: (data: Uint8Array): string => {
       let hex = bytesToHex(data);
       if (!keepLeadingZero) hex = hex.replace(leadingZerosRe, '');
       return add0x(hex);
     },
-  }) as TRet<Coder<Bytes, string>>;
+  });
 /**
  * Hex coder that preserves encoded leading zero nibbles.
  * @example
@@ -214,7 +217,7 @@ const genEthHex = (keepLeadingZero = true): TRet<Coder<Bytes, string>> =>
  * ethHex.encode(new Uint8Array([1]));
  * ```
  */
-export const ethHex: TRet<Coder<Bytes, string>> = /* @__PURE__ */ genEthHex(true);
+export const ethHex: EthHexCoder = /* @__PURE__ */ genEthHex(true);
 /**
  * Hex coder that strips redundant leading zero nibbles on encode.
  * @example
@@ -223,7 +226,7 @@ export const ethHex: TRet<Coder<Bytes, string>> = /* @__PURE__ */ genEthHex(true
  * ethHexNoLeadingZero.encode(new Uint8Array([1]));
  * ```
  */
-export const ethHexNoLeadingZero: TRet<Coder<Bytes, string>> = /* @__PURE__ */ genEthHex(false);
+export const ethHexNoLeadingZero: EthHexCoder = /* @__PURE__ */ genEthHex(false);
 
 const ethHexStartRe = /^0[xX]/;
 /**
@@ -272,7 +275,7 @@ type EthHexNum = {
  * ethHexNum.decode(ethHexNum.encode(0n));
  * ```
  */
-export const ethHexNum: TRet<EthHexNum> = /* @__PURE__ */ deepFreeze({
+export const ethHexNum: EthHexNum = /* @__PURE__ */ deepFreeze({
   decode(hex: string): bigint {
     if (typeof hex !== 'string')
       throw new TypeError('expected RPC quantity string, got ' + typeof hex);
@@ -375,13 +378,13 @@ export function deepFreeze<T>(obj: T): T {
  * ```
  */
 export function sign(
-  hash: TArg<Uint8Array>,
-  privKey: TArg<Uint8Array>,
-  extraEntropy: TArg<boolean | Uint8Array> = true
+  hash: Uint8Array,
+  privKey: Uint8Array,
+  extraEntropy: boolean | Uint8Array = true
 ): ReturnType<typeof secp256k1.Signature.fromBytes> {
   const sig = secp256k1.sign(hash, privKey, {
     prehash: false,
-    extraEntropy: extraEntropy as boolean | Uint8Array,
+    extraEntropy,
     format: 'recovered',
   });
   // yellow paper page 26 bans recovery 2 or 3
@@ -417,11 +420,7 @@ export type RawSig = {
  * verify(sig.toBytes('compact'), hash, sig.recoverPublicKey(hash).toBytes());
  * ```
  */
-export function verify(
-  sig: TArg<Uint8Array>,
-  hash: TArg<Uint8Array>,
-  publicKey: TArg<Uint8Array>
-): boolean {
+export function verify(sig: Uint8Array, hash: Uint8Array, publicKey: Uint8Array): boolean {
   return secp256k1.verify(sig, hash, publicKey, { prehash: false });
 }
 /**
@@ -443,7 +442,7 @@ export function verify(
  * ```
  */
 export function initSig(
-  sig: TArg<Uint8Array | RawSig>,
+  sig: Uint8Array | RawSig,
   bit: number
 ): ReturnType<typeof secp256k1.Signature.fromBytes> {
   // Ethereum signatures use y-parity recovery bits 0/1; noble also supports raw secp256k1 ids 2/3.
@@ -480,7 +479,7 @@ export type SignatureRsv = {
  * const { r, s, yParity } = parseSignature('0x' + 'ab'.repeat(64) + '1b');
  * ```
  */
-export function parseSignature(signature: TArg<string | Uint8Array>): TRet<SignatureRsv> {
+export function parseSignature(signature: string | Uint8Array): SignatureRsv {
   const bytes = isBytes(signature) ? signature : ethHex.decode(astring(signature, 'signature'));
   if (bytes.length !== 65) throw new Error(`signature must be 65 bytes, got ${bytes.length}`);
   // Signature constructor validates that r and s are in [1, n).
@@ -490,7 +489,7 @@ export function parseSignature(signature: TArg<string | Uint8Array>): TRet<Signa
   if (v === 0 || v === 1) yParity = v;
   else if (v === 27 || v === 28) yParity = v - 27;
   else throw new Error(`signature v must be 0, 1, 27 or 28, got ${v}`);
-  return { r: sig.r, s: sig.s, yParity } as TRet<SignatureRsv>;
+  return { r: sig.r, s: sig.s, yParity };
 }
 /**
  * Serializes `(r, s, yParity)` into the 65-byte `r || s || v` hex format.
@@ -502,7 +501,7 @@ export function parseSignature(signature: TArg<string | Uint8Array>): TRet<Signa
  * serializeSignature({ r: 1n, s: 1n, yParity: 0 });
  * ```
  */
-export function serializeSignature(signature: TArg<SignatureRsv>): string {
+export function serializeSignature(signature: SignatureRsv): string {
   const { r, s, yParity } = signature;
   const sig = initSig({ r, s }, yParity);
   const v = yParity === 0 ? 0x1b : 0x1c;
@@ -529,8 +528,8 @@ export function serializeSignature(signature: TArg<SignatureRsv>): string {
  */
 export function recoverPublicKey(
   sig: ReturnType<typeof initSig>,
-  hash: TArg<Uint8Array>
-): TRet<Uint8Array> {
+  hash: Uint8Array
+): Uint8Array<ArrayBuffer> {
   return secp256k1.recoverPublicKey(sig.toBytes('recovered'), hash, { prehash: false });
 }
 
@@ -725,7 +724,7 @@ type Formatters = {
  * formatters.fromWei(1n);
  * ```
  */
-export const formatters: TRet<Formatters> = /* @__PURE__ */ deepFreeze({
+export const formatters: Formatters = /* @__PURE__ */ deepFreeze({
   // returns decimal that costs exactly $0.01 in given precision (using price)
   // formatDecimal(perCentDecimal(prec, price), prec) * price == '0.01'
   perCentDecimal(precision: number, price: number): bigint {

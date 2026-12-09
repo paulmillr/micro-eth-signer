@@ -10,7 +10,7 @@ import {
 import { ERCS, OURS, addTokens } from '../clearsig/repo.ts';
 import { addr } from '../core/address.ts';
 import { Transaction } from '../core/tx.ts';
-import { astring, deepFreeze, ethHex, type TArg, type TRet } from '../utils.ts';
+import { astring, deepFreeze, ethHex } from '../utils.ts';
 import {
   Decoder,
   createContract as _createContract,
@@ -243,7 +243,7 @@ export const CLEARSIG_REPO: Record<string, ClearSigDef> = /* @__PURE__ */ (() =>
 })();
 // <address, contractInfo>
 /** Built-in contract registry used by decode helpers. */
-export const CONTRACTS: TRet<Record<string, ContractInfo>> = /* @__PURE__ */ (() =>
+export const CONTRACTS: Record<string, ContractInfo> = /* @__PURE__ */ (() =>
   // Public registries must be fully immutable; shallow freeze leaves ABI fragments
   // and metadata rewritable.
   deepFreeze({
@@ -267,16 +267,15 @@ export const CONTRACTS: TRet<Record<string, ContractInfo>> = /* @__PURE__ */ (()
  * ```
  */
 export function eip712(
-  input: TArg<ClearSigTypedInput>,
-  opts?: TArg<ClearSigOpt>
+  input: ClearSigTypedInput,
+  opts?: ClearSigOpt
 ): Promise<ClearSigResult | undefined>;
 export function eip712(
-  input: TArg<ClearSigTypedInput>,
-  opts: TArg<ClearSigOpt> = {}
+  input: ClearSigTypedInput,
+  opts: ClearSigOpt = {}
 ): Promise<ClearSigResult | undefined> {
-  const opt = opts as ClearSigOpt;
-  const src = opt.clearSig || CLEARSIG_REPO;
-  return clearSigEip712(input, { ...(opt as ClearSigRenderOpt), clearSig: src });
+  const src = opts.clearSig || CLEARSIG_REPO;
+  return clearSigEip712(input, { ...opts, clearSig: src });
 }
 
 /**
@@ -297,8 +296,8 @@ export const tokenFromSymbol = (
 ): (TokenDef & { contract: string }) | undefined =>
   (tokens === DEFAULT_TOKENS ? TOKENS_BY_SYMBOL : tokensBySymbol(tokens))[symbol];
 
-const getABI = (info: TArg<ContractInfo>) => {
-  const abi = (info as ContractInfo).abi;
+const getABI = (info: ContractInfo) => {
+  const abi = info.abi;
   if (typeof abi === 'string') {
     if (abi === 'ERC20') return ERC20;
     else if (abi === 'ERC721') return ERC721;
@@ -340,8 +339,7 @@ export type TxDecodeOpt = DecoderOpt &
 // TODO: export? Seems useful enough
 // We cannot have this inside decoder itself,
 // since it will create dependencies on all default contracts
-const getDecoder = (opt_: TArg<TxDecodeOpt> = {}) => {
-  const opt = opt_ as TxDecodeOpt;
+const getDecoder = (opt: TxDecodeOpt = {}) => {
   const decoder = opt.decoder || new Decoder();
   const contracts: Record<string, ContractInfo> = {};
   const custom = new Set<string>();
@@ -351,7 +349,7 @@ const getDecoder = (opt_: TArg<TxDecodeOpt> = {}) => {
     // Caller registries may be plain objects; inherited keys must not become trusted contracts.
     for (const k of Object.keys(opt.customContracts)) {
       custom.add(k.toLowerCase());
-      contracts[k.toLowerCase()] = opt.customContracts[k] as ContractInfo;
+      contracts[k.toLowerCase()] = opt.customContracts[k];
     }
   }
   // Contract info validation
@@ -418,16 +416,15 @@ export const decodeData = (
   to: string,
   data: string,
   amount?: bigint,
-  opt: TArg<TxDecodeOpt> = {}
+  options: TxDecodeOpt = {}
 ): TxInfo | SignatureInfo[] | undefined => {
-  const options = opt as TxDecodeOpt;
   astring(to, 'to');
   if (!addr.isValid(to)) throw new Error(`decodeData: wrong to=${to}`);
   if (amount !== undefined && typeof amount !== 'bigint')
     throw new Error(`decodeData: wrong amount=${amount}`);
   const { decoder, contracts } = getDecoder(options);
   const bytes = ethHex.decode(data);
-  const res = decoder.decode(to, bytes as Uint8Array, {
+  const res = decoder.decode(to, bytes, {
     contract: to,
     // Exchanges can use metadata about other contracts, especially tokens.
     contracts,
@@ -442,13 +439,8 @@ export const decodeData = (
     { to, from: options.from, data: bytes, value: amount, chainId: options.chainId },
     Object.assign({}, options, {
       contracts,
-      renderCalldata: (
-        desc: ClearSigSource,
-        input: TArg<CalldataInput>,
-        ropt: TArg<ClearSigOpt>
-      ) => {
+      renderCalldata: (desc: ClearSigSource, call: CalldataInput, ropt: ClearSigOpt) => {
         const opt = Object.assign({}, options, ropt as ClearSigRenderOpt);
-        const call = input as CalldataInput;
         if (!call.to || !call.data) return Promise.resolve(undefined);
         const to = call.to;
         const dataBytes = call.data;
@@ -504,13 +496,10 @@ export type TxInfo = SignatureInfo & { clearSig?: Promise<ClearSigResult> };
  * ```
  */
 export const decodeTx = (
-  transaction: TArg<string | ReturnType<typeof Transaction.fromHex>>,
-  opt: TArg<TxDecodeOpt> = {}
+  transaction: string | ReturnType<typeof Transaction.fromHex>,
+  opt: TxDecodeOpt = {}
 ): TxInfo | SignatureInfo[] | undefined => {
-  const tx =
-    typeof transaction === 'string'
-      ? Transaction.fromHex(transaction)
-      : (transaction as ReturnType<typeof Transaction.fromHex>);
+  const tx = typeof transaction === 'string' ? Transaction.fromHex(transaction) : transaction;
   // Contract creation carries initcode, not runtime calldata for an addressed contract.
   if (tx.raw.to === '0x') return;
   let from = opt.from;
@@ -557,7 +546,7 @@ export const decodeEvent = (
   to: string,
   topics: string[],
   data: string,
-  opt: TArg<DecoderOpt> = {}
+  opt: DecoderOpt = {}
 ): SignatureInfo | SignatureInfo[] | undefined => {
   astring(to, 'to');
   if (!addr.isValid(to)) throw new Error(`decodeEvent: wrong to=${to}`);

@@ -1,4 +1,4 @@
-import { deepFreeze, type TArg } from '../utils.ts';
+import { deepFreeze } from '../utils.ts';
 import { addHints } from './common.ts';
 import { type HintOpt } from './decoder.ts';
 import { hints as erc20hints } from './erc20.ts';
@@ -13,9 +13,9 @@ type ABI = ReturnType<typeof _abi>;
 const _ABI: ABI = /* @__PURE__ */ deepFreeze(/* @__PURE__ */ _abi());
 
 const hints = {
-  Approval: (v: any, opt: TArg<HintOpt>): string =>
+  Approval: (v: any, opt: HintOpt): string =>
     erc20hints.Approval({ owner: v.src, spender: v.guy, value: v.wad }, opt),
-  Transfer: (v: any, opt: TArg<HintOpt>): string =>
+  Transfer: (v: any, opt: HintOpt): string =>
     erc20hints.Transfer({ from: v.src, to: v.dst, value: v.wad }, opt),
 };
 
