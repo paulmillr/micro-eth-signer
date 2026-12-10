@@ -1,5 +1,12 @@
 # Changelog for micro-eth-signer
 
+## 0.21.0 (unreleased)
+
+- Massively simplify types. **Requires typescript 5.7+.** All input and return types
+  have dropped temporary TArg / TRet wrappers, which ensured work on older typescript 5.6.
+- Upgrade noble-ciphers, noble-curves and noble-hashes to 2.5.0
+- Upgrade micro-packed to 0.12.0
+
 ## 0.20.1 (2026-08-29)
 
 - Renamed `Transaction#setWholeAmount` to `setMaxAmount`. It no longer bumps
