@@ -1,6 +1,6 @@
 # Changelog for micro-eth-signer
 
-## 0.21.0 (unreleased)
+## 0.21.0 (2026-12-16)
 
 - Massively simplify types. **Requires typescript 5.7+.** All input and return types
   have dropped temporary TArg / TRet wrappers, which ensured work on older typescript 5.6.
