@@ -1469,6 +1469,19 @@ describe('parseAbi', () => {
       stateMutability: 'payable',
     });
   });
+  it('reject leading-zero widths and zero-length fixed arrays', () => {
+    for (const sig of [
+      'function foo(bytes01 a)',
+      'function foo(uint08 a)',
+      'function foo(int0256 a)',
+      'function foo(uint256[0] a)',
+      'function foo(uint256[01] a)',
+      'function foo((uint256 a)[0] x)',
+      'function foo((uint256 a)[01] x)',
+    ]) {
+      throws(() => parseAbiItem(sig));
+    }
+  });
   it('parse arrays of payable addresses', () => {
     deepStrictEqual(
       [

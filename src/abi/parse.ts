@@ -8,7 +8,7 @@ Struct declarations are not supported; use inline tuples: '(address a, uint256 b
 */
 
 const IDENT_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-const ARRAY_SUFFIX_RE = /^(?:\[\d*\])*/;
+const ARRAY_SUFFIX_RE = /^(?:\[(?:[1-9]\d*)?\])*/;
 // Data location & visibility words are solidity-only noise in signatures.
 const SKIPPED_MODIFIERS = new Set(['memory', 'calldata', 'storage', 'payable']);
 const FN_MODIFIERS = new Set(['public', 'external', 'virtual', 'override']);
@@ -17,11 +17,11 @@ const MAX_ABI_SIGNATURE_LENGTH = 16_384;
 const MAX_ABI_PARAM_DEPTH = 128;
 
 function assertValidType(type: string): void {
-  const base = type.replace(/(?:\[\d*\])+$/, '');
+  const base = type.replace(/(?:\[(?:[1-9]\d*)?\])+$/, '');
   if (['address', 'bool', 'string', 'bytes', 'function'].includes(base)) return;
-  let m = base.match(/^bytes(\d+)$/);
+  let m = base.match(/^bytes([1-9]\d*)$/);
   if (m && +m[1] >= 1 && +m[1] <= 32) return;
-  m = base.match(/^u?int(\d+)$/);
+  m = base.match(/^u?int([1-9]\d*)$/);
   if (m && +m[1] >= 8 && +m[1] <= 256 && +m[1] % 8 === 0) return;
   throw new Error(
     `parseAbi: unknown type "${type}" (struct references are not supported, use an inline tuple)`
@@ -30,7 +30,7 @@ function assertValidType(type: string): void {
 
 // 'uint' -> 'uint256', 'int[2]' -> 'int256[2]': selectors require canonical types.
 function normalizeType(type: string): string {
-  const m = type.match(/^(u?int)((?:\[\d*\])*)$/);
+  const m = type.match(/^(u?int)((?:\[(?:[1-9]\d*)?\])*)$/);
   return m ? `${m[1]}256${m[2]}` : type;
 }
 
